@@ -1,7 +1,7 @@
 # Glee MD
 
 Lector y editor de **Markdown** para escritorios Linux basados en Debian
-(Debian, Ubuntu, Linux Mint, MX…), con **temas pastel**, modo claro/oscuro y
+(Debian, Ubuntu, Linux Mint, MX…), con **temas de colores** (normales, pastel y aleatorios), modo claro/oscuro y
 un panel lateral de archivos recientes.
 
 Está hecho con **GTK 3**, el mismo toolkit que XFCE, MATE y Cinnamon, así que
@@ -17,19 +17,25 @@ del sistema.
   sintaxis a la izquierda y vista previa en directo a la derecha.
 - **Menú superior nativo**: Archivo (nuevo, abrir, guardar, guardar como,
   cerrar), Editar (modo edición, deshacer, rehacer, buscar), Ver (panel,
-  oscuro, temas) y Ayuda.
+  oscuro, temas…) y Ayuda.
 - **Panel de recientes** al estilo de ChatGPT web:
   - el botón **☰** de la esquina superior izquierda lo abre y lo cierra;
   - arrastrando su borde puedes cambiarle el ancho;
   - si lo arrastras hasta casi cerrarlo, se cierra del todo;
   - para volver a abrirlo, pulsa ☰ (o `F9`).
-- **Temas pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa, Limón y **Pastel
-  aleatorio**. "Generar otro pastel aleatorio" cambia el color.
+- **Temas** en una ventana emergente (**Ver → Temas…**, `Ctrl+T`). Al hacer
+  clic en un tema se ve una vista previa, y se aplica al pulsar **Aplicar**:
+  - **Colores**: Azul, Verde, Rojo, Naranja, Amarillo, Morado, Turquesa,
+    Magenta, Grafito y Sepia.
+  - **Pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa, Limón y Pastel aleatorio.
+  - **Aleatorizar**: crea una paleta en la que cada color (fondo, texto,
+    títulos, enlaces, acento) sale al azar, siempre con contraste legible.
+  - La app **arranca cada vez con un color normal al azar**.
 - **Claro/oscuro**: arranca en el modo de tu sistema (tema GTK oscuro o claro)
   y lo sigue si lo cambias. **Ver → Modo oscuro** (`Ctrl+Shift+D`) lo cambia
   solo para la sesión actual. Cada tema tiene sus dos variantes.
-- Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana,
-  el tema y el panel, y los enlaces a otros `.md` se abren dentro de la app.
+- Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana
+  y el panel, y los enlaces a otros `.md` se abren dentro de la app.
 
 ## Instalación
 
@@ -77,6 +83,7 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
 | Buscar (siguiente/anterior)| `Ctrl+F` (`Ctrl+G` / `Ctrl+Shift+G`) |
 | Panel de recientes         | `F9`                        |
 | Modo oscuro                | `Ctrl+Shift+D`              |
+| Temas                      | `Ctrl+T`                    |
 | Salir                      | `Ctrl+Q`                    |
 
 ## Dónde guarda sus datos
@@ -105,9 +112,10 @@ gleemd/
   viewer.py     vista de lectura (WebKit)
   editor.py     editor (GtkSourceView)
   renderer.py   Markdown → HTML           (sin GTK)
-  themes.py     paletas pastel y CSS      (sin GTK)
+  themes.py     paletas, packs de temas y CSS (sin GTK)
   settings.py   configuración JSON        (sin GTK)
   recent.py     lista de recientes        (sin GTK)
+  themes_dialog.py  ventana emergente de temas
   system_theme.py  detecta el modo claro/oscuro del sistema
   legacy.py     migración desde "Pastel MD" (0.1.0)
   gtk_deps.py   versiones de GTK/WebKit/GtkSourceView

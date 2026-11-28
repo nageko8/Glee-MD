@@ -62,7 +62,9 @@ Un lector y editor de **Markdown** sencillo y con colores suaves.
   (`Ctrl+E`) para editarlos con vista previa en directo.
 - El botón **☰** de la esquina superior izquierda abre y cierra el panel de
   **recientes**. También puedes cerrarlo arrastrando su borde hacia la izquierda.
-- En **Ver → Temas** tienes varios temas pastel y uno **aleatorio**.
+- En **Ver → Temas…** (`Ctrl+T`) eliges el tema: colores normales, pasteles
+  o una paleta aleatoria con el botón **Aleatorizar**. Cada vez que abres la
+  app empieza con un color al azar.
 - La app arranca en el modo claro u oscuro de tu sistema. Puedes cambiarlo
   con **Ver → Modo oscuro**.
 
@@ -77,6 +79,7 @@ Un lector y editor de **Markdown** sencillo y con colores suaves.
 | Buscar | `Ctrl+F` |
 | Panel de recientes | `F9` |
 | Modo oscuro | `Ctrl+Shift+D` |
+| Temas | `Ctrl+T` |
 | Salir | `Ctrl+Q` |
 """
 

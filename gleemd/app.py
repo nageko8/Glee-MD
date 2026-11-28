@@ -12,7 +12,8 @@ Qué vive en la aplicación (compartido por todas las ventanas):
 
 * ``settings``: :class:`gleemd.settings.Settings`.
 * ``recent``: :class:`gleemd.recent.RecentFiles`.
-* El tema: acciones ``app.theme``, ``app.dark`` y ``app.random-again``, y
+* El tema (``self.theme``) y el modo oscuro (``self.dark``): acciones
+  ``app.themes`` (abre :class:`gleemd.themes_dialog.ThemesDialog`) y ``app.dark``, y
   el ``Gtk.CssProvider`` que colorea la interfaz.
 * ``menu_model``: el modelo del menú Archivo/Editar/Ver/Ayuda. Cada ventana
   crea su ``Gtk.MenuBar`` a partir de él.
@@ -30,6 +31,7 @@ from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .recent import RecentFiles
 from .settings import Settings
 from .system_theme import SystemTheme
+from .themes_dialog import ThemesDialog
 from .window import MainWindow
 
 #: Atajos de teclado de cada acción. Las acciones ``win.*`` están en window.py.
@@ -45,6 +47,7 @@ ACCELERATORS = {
     "win.find": ["<Control>f"],
     "win.sidebar": ["F9"],
     "app.dark": ["<Control><Shift>d"],
+    "app.themes": ["<Control>t"],
     "app.quit": ["<Control>q"],
 }
 
@@ -54,7 +57,7 @@ def build_menu_model() -> Gio.Menu:
 
     Cada elemento apunta a una acción (``win.*`` o ``app.*``). Los elementos
     con acción booleana se dibujan como casillas y los que llevan *target*
-    (``app.theme::menta``) como botones de radio. Para añadir una entrada:
+    (``app.accion::valor``) como botones de radio. Para añadir una entrada:
     crea la acción (en window.py o aquí), añade aquí el elemento y, si
     quieres, un atajo en :data:`ACCELERATORS`.
     """
@@ -93,14 +96,9 @@ def build_menu_model() -> Gio.Menu:
     section.append("_Panel de recientes", "win.sidebar")
     section.append("Modo _oscuro", "app.dark")
     view_menu.append_section(None, section)
-    themes_menu = Gio.Menu()
-    for theme in themes.THEMES:
-        themes_menu.append(theme.name, f"app.theme::{theme.id}")
-    random_section = Gio.Menu()
-    random_section.append("Pastel _aleatorio", f"app.theme::{themes.RANDOM_THEME_ID}")
-    random_section.append("_Generar otro pastel aleatorio", "app.random-again")
-    themes_menu.append_section(None, random_section)
-    view_menu.append_submenu("_Temas", themes_menu)
+    section = Gio.Menu()
+    section.append("_Temas…", "app.themes")  # Abre ThemesDialog (themes_dialog.py).
+    view_menu.append_section(None, section)
     menubar.append_submenu("_Ver", view_menu)
 
     help_menu = Gio.Menu()
@@ -132,6 +130,12 @@ class GleeApp(Gtk.Application):
         self.dark = False
         #: Lo que dice el sistema ahora mismo (se actualiza al cambiar).
         self._system_dark = False
+        #: Tema activo. Cada arranque empieza con un color normal al azar; lo
+        #: que se elija en Ver → Temas… dura hasta cerrar la app.
+        self.theme: themes.Theme = themes.random_normal()
+        #: Semilla del "Pastel aleatorio" del diálogo (fija durante la sesión
+        #: para que la tarjeta no cambie cada vez que se abre el diálogo).
+        self.pastel_seed = themes.new_seed()
 
     # ------------------------------------------------------------ ciclo de vida
 
@@ -208,34 +212,25 @@ class GleeApp(Gtk.Application):
         for name, callback in {
             "quit": self._on_quit,
             "about": self._on_about,
-            "random-again": self._on_random_again,
+            "themes": self._on_themes,
         }.items():
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", callback)
             self.add_action(action)
 
-        # Tema: acción con estado de tipo cadena → botones de radio en el menú.
-        self.theme_action = Gio.SimpleAction.new_stateful(
-            "theme", GLib.VariantType.new("s"), GLib.Variant("s", self._valid_theme_id())
-        )
-        self.theme_action.connect("change-state", self._on_theme_changed)
-        self.add_action(self.theme_action)
-
         self.dark_action = Gio.SimpleAction.new_stateful("dark", None, GLib.Variant("b", self.dark))
         self.dark_action.connect("change-state", self._on_dark_changed)
         self.add_action(self.dark_action)
 
-    def _valid_theme_id(self) -> str:
-        """El tema guardado, o el de por defecto si el guardado ya no existe."""
-        ids = {t.id for t in themes.THEMES} | {themes.RANDOM_THEME_ID}
-        if self.settings.theme not in ids:
-            self.settings.theme = themes.DEFAULT_THEME_ID
-        return self.settings.theme
-
-    def _on_theme_changed(self, action, value) -> None:
-        action.set_state(value)
-        self.settings.theme = value.get_string()
-        self.apply_theme()
+    def _on_themes(self, *_args) -> None:
+        """Ver → Temas…: abre el diálogo y aplica el tema solo si se pulsa Aplicar."""
+        dialog = ThemesDialog(self.get_active_window(), self.theme, self.dark, self.pastel_seed)
+        response = dialog.run()
+        chosen = dialog.selected
+        dialog.destroy()
+        if response == Gtk.ResponseType.APPLY and chosen is not None:
+            self.theme = chosen
+            self.apply_theme()
 
     def _on_dark_changed(self, action, value) -> None:
         """El usuario cambió el modo en Ver → Modo oscuro (solo para esta sesión)."""
@@ -254,13 +249,6 @@ class GleeApp(Gtk.Application):
         if following and self.dark != dark:
             self.dark_action.change_state(GLib.Variant("b", dark))
 
-    def _on_random_again(self, *_args) -> None:
-        """Nueva semilla → nuevo tono pastel, y activa el tema aleatorio."""
-        self.settings.random_seed = themes.new_seed()
-        self.settings.theme = themes.RANDOM_THEME_ID
-        self.theme_action.set_state(GLib.Variant("s", themes.RANDOM_THEME_ID))
-        self.apply_theme()
-
     def _on_quit(self, *_args) -> None:
         """Cierra todas las ventanas, preguntando por los cambios sin guardar."""
         for window in list(self.get_windows()):
@@ -275,7 +263,7 @@ class GleeApp(Gtk.Application):
         dialog = Gtk.AboutDialog(transient_for=self.get_active_window(), modal=True)
         dialog.set_program_name(APP_NAME)
         dialog.set_version(__version__)
-        dialog.set_comments("Lector y editor de Markdown con temas pastel.")
+        dialog.set_comments("Lector y editor de Markdown con temas de colores.")
         dialog.set_logo_icon_name(APP_SLUG)
         dialog.set_license_type(Gtk.License.MIT_X11)
         dialog.run()
@@ -284,12 +272,11 @@ class GleeApp(Gtk.Application):
     # ------------------------------------------------------------------- tema
 
     def current_palette(self) -> themes.Palette:
-        """Paleta del tema activo, según la configuración."""
-        s = self.settings
-        return themes.get_palette(s.theme, self.dark, s.random_seed)
+        """Paleta del tema activo en el modo (claro/oscuro) activo."""
+        return self.theme.palette(self.dark)
 
     def apply_theme(self) -> None:
-        """Aplica tema y modo claro/oscuro a toda la app y guarda el tema.
+        """Aplica tema y modo claro/oscuro a toda la app.
 
         1. Pide al tema GTK del sistema su variante oscura o clara (afecta al
            menú, los diálogos, etc., si el tema del sistema tiene variante).
