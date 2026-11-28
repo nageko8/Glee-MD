@@ -2,7 +2,7 @@
 
 Lector y editor de **Markdown** para escritorios Linux basados en Debian
 (Debian, Ubuntu, Linux Mint, MX…), con **temas de colores** (normales, pastel y aleatorios), modo claro/oscuro y
-un panel lateral de archivos recientes.
+un panel lateral con tus archivos recientes y tus carpetas de notas.
 
 Está hecho con **GTK 3**, el mismo toolkit que XFCE, MATE y Cinnamon, así que
 la ventana usa el **marco nativo** de tu gestor de ventanas (xfwm4 en XFCE),
@@ -15,10 +15,20 @@ del sistema.
   resaltado, notas al pie, imágenes relativas e índice con `[TOC]`.
 - **Modo edición** (**Editar → Modo edición** o `Ctrl+E`): editor con resaltado de
   sintaxis a la izquierda y vista previa en directo a la derecha.
-- **Menú superior nativo**: Archivo (nuevo, abrir, guardar, guardar como,
+- **Menú superior nativo**: Archivo (nuevo, abrir, abrir carpeta, guardar, guardar como,
   cerrar), Editar (modo edición, deshacer, rehacer, buscar), Ver (panel,
   oscuro, temas…) y Ayuda.
-- **Panel de recientes** al estilo de ChatGPT web:
+- **Pantalla de bienvenida**: la primera vez ofrece crear un `.md`, abrir una
+  carpeta o abrir un archivo. Al arrancar se reabre el último archivo que
+  estabas leyendo; si lo cerraste con `Ctrl+W`, vuelves a la bienvenida con
+  los botones Abrir archivo, Abrir carpeta y **Continuar con «último.md»**.
+- **Carpetas** (**Archivo → Abrir carpeta…**, `Ctrl+Shift+O`, o `glee carpeta/`):
+  la carpeta aparece en el panel lateral como un árbol desplegable, estilo VS
+  Code, con solo sus `.md` y las subcarpetas que los contienen. Un clic pliega
+  o despliega una carpeta y un clic en un archivo lo abre. Puedes tener varias;
+  la última abierta va arriba. Clic derecho → **Quitar del panel**.
+- **Panel lateral** con **Recientes** arriba (los 4 últimos, plegable) y las
+  carpetas debajo:
   - el botón **☰** de la esquina superior izquierda lo abre y lo cierra;
   - arrastrando su borde puedes cambiarle el ancho;
   - si lo arrastras hasta casi cerrarlo, se cierra del todo;
@@ -45,12 +55,19 @@ del sistema.
 git clone https://github.com/nageko8/scaling-octo-broccoli.git
 cd scaling-octo-broccoli
 packaging/build-deb.sh
-sudo apt install ./dist/gleemd_0.2.0_all.deb
+sudo apt install ./dist/gleemd_0.4.0_all.deb
 ```
 
 `apt` instala también las dependencias. Después tendrás **Glee MD** en el
 menú de aplicaciones (Oficina / Accesorios), y podrás usar "Abrir con" sobre
-cualquier `.md` en Thunar o ejecutar `gleemd archivo.md`.
+cualquier `.md` en Thunar o ejecutar en la terminal:
+
+```sh
+glee archivo.md      # abre el archivo
+glee ~/notas/        # añade la carpeta al panel lateral
+```
+
+(`gleemd` sigue funcionando igual que `glee`.)
 
 Para desinstalarlo: `sudo apt remove gleemd`.
 
@@ -66,6 +83,13 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
 ./run.sh                      # o: ./run.sh docs/ejemplo.md
 ```
 
+Para tener también el comando `glee` sin instalar el paquete:
+
+```sh
+ln -s "$PWD/run.sh" ~/.local/bin/glee
+glee docs/ejemplo.md
+```
+
 > En distros antiguas sin `gir1.2-webkit2-4.1` (Debian 11, Ubuntu 20.04)
 > usa `gir1.2-webkit2-4.0`; la app detecta cuál hay instalada.
 
@@ -75,13 +99,14 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
 |----------------------------|-----------------------------|
 | Nuevo                      | `Ctrl+N`                    |
 | Abrir                      | `Ctrl+O`                    |
+| Abrir carpeta              | `Ctrl+Shift+O`              |
 | Guardar                    | `Ctrl+S`                    |
 | Guardar como               | `Ctrl+Shift+S`              |
 | Cerrar documento           | `Ctrl+W`                    |
 | Modo lectura / edición     | `Ctrl+E`                    |
 | Deshacer / Rehacer         | `Ctrl+Z` / `Ctrl+Shift+Z`   |
 | Buscar (siguiente/anterior)| `Ctrl+F` (`Ctrl+G` / `Ctrl+Shift+G`) |
-| Panel de recientes         | `F9`                        |
+| Panel lateral              | `F9`                        |
 | Modo oscuro                | `Ctrl+Shift+D`              |
 | Temas                      | `Ctrl+T`                    |
 | Salir                      | `Ctrl+Q`                    |
@@ -92,6 +117,7 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
 |------------------|-------------------------------------------|
 | Configuración    | `~/.config/gleemd/config.json`          |
 | Recientes        | `~/.local/state/gleemd/recent.json`     |
+| Carpetas del panel | `~/.local/state/gleemd/folders.json`  |
 
 Son JSON legibles. Si algo se rompe, bórralos con la app cerrada y vuelve a
 empezar con los valores por defecto.
@@ -108,12 +134,14 @@ empezar con los valores por defecto.
 gleemd/
   app.py        aplicación: menú, atajos, temas, instancia única
   window.py     ventana: menú, panel, modos, abrir/guardar
-  sidebar.py    panel de recientes
+  sidebar.py    panel lateral: recientes y árbol de carpetas
+  welcome.py    pantalla de bienvenida
   viewer.py     vista de lectura (WebKit)
   editor.py     editor (GtkSourceView)
   renderer.py   Markdown → HTML           (sin GTK)
   themes.py     paletas, packs de temas y CSS (sin GTK)
   settings.py   configuración JSON        (sin GTK)
+  folders.py    árbol de .md de una carpeta (sin GTK)
   recent.py     lista de recientes        (sin GTK)
   themes_dialog.py  ventana emergente de temas
   system_theme.py  detecta el modo claro/oscuro del sistema

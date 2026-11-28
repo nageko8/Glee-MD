@@ -9,15 +9,17 @@ Estructura de widgets::
         │   └── Gtk.MenuBar  (Archivo · Editar · Ver · Ayuda, modelo de app.py)
         ├── Gtk.SearchBar (Ctrl+F)
         └── outer_paned (Gtk.Paned horizontal, .pastel-paned)
-            ├── Sidebar (recientes)            ← se cierra arrastrando o con ☰
-            └── inner_paned (Gtk.Paned horizontal)
-                ├── Editor                      ← solo visible en modo edición
-                └── Viewer (vista de lectura / vista previa)
+            ├── Sidebar (recientes + carpetas)  ← se cierra arrastrando o con ☰
+            └── content_stack (Gtk.Stack)
+                ├── "welcome": WelcomePage      ← sin documento abierto
+                └── "document": inner_paned (Gtk.Paned horizontal)
+                    ├── Editor                  ← solo visible en modo edición
+                    └── Viewer (vista de lectura / vista previa)
 
 Estado del documento
 --------------------
 * ``self.path``: ruta del archivo abierto, o ``None`` si no se ha guardado.
-* ``self.is_welcome``: se muestra la página de bienvenida (no hay documento).
+* ``self.is_welcome``: se muestra la pantalla de bienvenida (no hay documento).
 * El texto vive siempre en el buffer del :class:`Editor`, también en modo
   lectura; la vista renderiza ese texto.
 
@@ -29,7 +31,7 @@ GtkPaned no tiene la opción de "colapsar" un lado. Por eso
 (comprobándolo cada poco con :meth:`_check_collapse`) y entonces oculta el
 panel del todo. Al ocultar el hijo de un Paned, el otro hijo ocupa todo el
 espacio. Para volver a abrirlo hay que usar el botón ☰ (o F9 / Ver → Panel
-de recientes); se reabre con el último ancho válido.
+lateral); se reabre con el último ancho válido.
 """
 
 from __future__ import annotations
@@ -41,47 +43,13 @@ from .editor import Editor
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .sidebar import Sidebar
 from .viewer import Viewer
+from .welcome import WelcomePage
 
 #: Si el panel lateral queda más estrecho que esto al soltar el ratón, se cierra.
 COLLAPSE_THRESHOLD = 80
 
 #: Ancho con el que se abre el panel si no hay uno guardado válido.
 DEFAULT_SIDEBAR_WIDTH = 240
-
-#: Texto de la página que se ve cuando no hay ningún documento abierto.
-WELCOME_MD = """\
-# Bienvenido a Glee MD
-
-Un lector y editor de **Markdown** sencillo y con colores suaves.
-
-## Primeros pasos
-
-- **Archivo → Abrir…** (`Ctrl+O`) para leer un archivo `.md`.
-- **Archivo → Nuevo** (`Ctrl+N`) para escribir uno desde cero.
-- Los archivos se abren en **modo lectura**. Usa **Editar → Modo edición**
-  (`Ctrl+E`) para editarlos con vista previa en directo.
-- El botón **☰** de la esquina superior izquierda abre y cierra el panel de
-  **recientes**. También puedes cerrarlo arrastrando su borde hacia la izquierda.
-- En **Ver → Temas…** (`Ctrl+T`) eliges el tema: colores normales, pasteles
-  o una paleta aleatoria con el botón **Aleatorizar**. Cada vez que abres la
-  app empieza con un color al azar.
-- La app arranca en el modo claro u oscuro de tu sistema. Puedes cambiarlo
-  con **Ver → Modo oscuro**.
-
-## Atajos
-
-| Acción | Atajo |
-|---|---|
-| Nuevo | `Ctrl+N` |
-| Abrir | `Ctrl+O` |
-| Guardar / Guardar como | `Ctrl+S` / `Ctrl+Shift+S` |
-| Modo edición | `Ctrl+E` |
-| Buscar | `Ctrl+F` |
-| Panel de recientes | `F9` |
-| Modo oscuro | `Ctrl+Shift+D` |
-| Temas | `Ctrl+T` |
-| Salir | `Ctrl+Q` |
-"""
 
 
 class MainWindow(Gtk.ApplicationWindow):
@@ -123,7 +91,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.sidebar_button = Gtk.ToggleButton(label="☰")
         self.sidebar_button.set_action_name("win.sidebar")
         self.sidebar_button.set_relief(Gtk.ReliefStyle.NONE)
-        self.sidebar_button.set_tooltip_text("Mostrar u ocultar recientes (F9)")
+        self.sidebar_button.set_tooltip_text("Mostrar u ocultar el panel lateral (F9)")
         self.sidebar_button.set_focus_on_click(False)
         top.pack_start(self.sidebar_button, False, False, 0)
         menubar = Gtk.MenuBar.new_from_model(self.app.menu_model)
@@ -152,6 +120,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self.sidebar.connect("file-activated", lambda _s, p: self.request_open(p))
         self.sidebar.connect("file-removed", lambda _s, p: self._remove_recent(p))
         self.sidebar.connect("clear-requested", lambda _s: self._clear_recents())
+        self.sidebar.connect("recents-toggled", self._on_recents_toggled)
+        self.sidebar.connect("open-folder-requested", lambda _s: self._on_open_folder())
+        self.sidebar.connect("refresh-requested", lambda _s: self.app.rescan_folders())
+        self.sidebar.connect("folder-removed", lambda _s, p: self.app.remove_folder(p))
+        self.sidebar.connect("folder-toggled", self._on_folder_toggled)
+        self.sidebar.set_recents_expanded(self.app.settings.sidebar_recents_expanded)
+
+        self.welcome = WelcomePage()
+        self.welcome.connect("continue-requested", lambda _w, p: self.request_open(p))
 
         self.editor = Editor()
         self.editor.connect("content-changed", self._on_content_changed)
@@ -165,13 +142,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self.inner_paned.pack1(self.editor, True, False)
         self.inner_paned.pack2(self.viewer, True, False)
 
+        self.content_stack = Gtk.Stack()
+        self.content_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.content_stack.set_transition_duration(120)
+        self.content_stack.add_named(self.welcome, "welcome")
+        self.content_stack.add_named(self.inner_paned, "document")
+
         self.outer_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.outer_paned.get_style_context().add_class("pastel-paned")
         # resize=False: al agrandar la ventana crece el contenido, no el panel.
         # shrink=True: permite arrastrar el panel por debajo de su tamaño
         # mínimo, que es lo que hace posible "cerrarlo arrastrando".
         self.outer_paned.pack1(self.sidebar, False, True)
-        self.outer_paned.pack2(self.inner_paned, True, False)
+        self.outer_paned.pack2(self.content_stack, True, False)
         width = self.app.settings.sidebar_width
         self.outer_paned.set_position(width if width >= COLLAPSE_THRESHOLD else DEFAULT_SIDEBAR_WIDTH)
         self.outer_paned.connect("notify::position", self._on_paned_position)
@@ -192,6 +175,7 @@ class MainWindow(Gtk.ApplicationWindow):
         simple = {
             "new": self._on_new,
             "open": self._on_open,
+            "open-folder": lambda *_: self._on_open_folder(),
             "save": lambda *_: self.save(),
             "save-as": lambda *_: self.save_as(),
             "close-doc": self._on_close_doc,
@@ -221,7 +205,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _update_action_sensitivity(self) -> None:
         """Activa o desactiva acciones según el estado (bienvenida, modo)."""
         editing = self.edit_action.get_state().get_boolean()
-        for name in ("save", "save-as", "close-doc"):
+        for name in ("save", "save-as", "close-doc", "find"):
             self._action(name).set_enabled(not self.is_welcome)
         for name in ("undo", "redo"):
             self._action(name).set_enabled(editing)
@@ -229,15 +213,26 @@ class MainWindow(Gtk.ApplicationWindow):
     # ============================================================ documento
 
     def _show_welcome(self) -> None:
-        """Muestra la página de bienvenida (estado "sin documento")."""
+        """Muestra la pantalla de bienvenida (estado "sin documento")."""
         self.path = None
         self.is_welcome = True
         self.editor.set_text("")
         self.viewer.reset_scroll()
         self.set_edit_mode(False)
-        self.render(keep_scroll=False)
+        self.refresh_welcome()
+        self.content_stack.set_visible_child_name("welcome")
         self._update_title()
         self.refresh_sidebar()
+
+    def refresh_welcome(self) -> None:
+        """Elige los botones de la bienvenida: primera vez o de vuelta."""
+        app = self.app
+        first_run = not app.recent.items and not app.folders.items
+        last = app.settings.last_read_file or (app.recent.items[0] if app.recent.items else "")
+        self.welcome.set_mode(first_run, last or None)
+
+    def _show_document(self) -> None:
+        self.content_stack.set_visible_child_name("document")
 
     def request_open(self, path: str) -> None:
         """Abre ``path`` preguntando antes si hay cambios sin guardar.
@@ -267,11 +262,15 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.path = path
         self.is_welcome = False
+        self._show_document()
         self.editor.set_text(text)
         self.viewer.reset_scroll()
         self.set_edit_mode(False)
         self.render(keep_scroll=False)
         self._update_title()
+        settings = self.app.settings
+        settings.last_file = settings.last_read_file = path
+        self.app.save_settings()
         self._remember_recent(path)
         return True
 
@@ -279,6 +278,7 @@ class MainWindow(Gtk.ApplicationWindow):
         """Empieza un documento vacío, directamente en modo edición."""
         self.path = None
         self.is_welcome = False
+        self._show_document()
         self.editor.set_text("")
         self.viewer.reset_scroll()
         self.set_edit_mode(True)
@@ -321,6 +321,9 @@ class MainWindow(Gtk.ApplicationWindow):
             return False
         self.path = os.path.abspath(path)
         self._update_title()
+        settings = self.app.settings
+        settings.last_file = settings.last_read_file = self.path
+        self.app.save_settings()
         self._remember_recent(self.path)
         self.render()  # La carpeta base de las imágenes puede haber cambiado.
         return True
@@ -374,13 +377,15 @@ class MainWindow(Gtk.ApplicationWindow):
     # ============================================================== render
 
     def render(self, keep_scroll: bool = True) -> None:
-        """Renderiza el texto actual (o la bienvenida) en la vista.
+        """Renderiza el texto actual en la vista (nada en la bienvenida).
 
         Args:
             keep_scroll: mantener la posición de lectura. ``False`` al abrir
                 un documento distinto.
         """
-        text = WELCOME_MD if self.is_welcome else self.editor.get_text()
+        if self.is_welcome:
+            return  # La bienvenida es un widget GTK (welcome.py), no HTML.
+        text = self.editor.get_text()
         title = os.path.basename(self.path) if self.path else "Sin título"
         scroll = self.viewer.scroll_y if keep_scroll else 0.0
         html = renderer.render(text, self.app.current_palette(), title, scroll)
@@ -472,8 +477,49 @@ class MainWindow(Gtk.ApplicationWindow):
         return bool(mask & Gdk.ModifierType.BUTTON1_MASK)
 
     def refresh_sidebar(self) -> None:
-        """Vuelve a pintar la lista de recientes (la app lo llama en todas las ventanas)."""
-        self.sidebar.refresh(self.app.recent.items, self.path)
+        """Vuelve a pintar recientes y carpetas (la app lo llama en todas las ventanas)."""
+        settings = self.app.settings
+        self.sidebar.refresh(
+            self.app.recent.items,
+            self.app.folder_trees(),
+            self.path,
+            [p for p in settings.collapsed_folders if isinstance(p, str)],
+        )
+        if self.is_welcome:
+            self.refresh_welcome()
+
+    def _on_recents_toggled(self, _sidebar, expanded: bool) -> None:
+        self.app.settings.sidebar_recents_expanded = expanded
+        self.app.save_settings()
+
+    def _on_folder_toggled(self, _sidebar, folder: str, expanded: bool) -> None:
+        """Recuerda qué carpetas raíz dejó plegadas el usuario."""
+        settings = self.app.settings
+        collapsed = [p for p in settings.collapsed_folders if isinstance(p, str) and p != folder]
+        if not expanded:
+            collapsed.append(folder)
+        settings.collapsed_folders = collapsed
+        self.app.save_settings()
+
+    def _on_open_folder(self) -> None:
+        """Archivo → Abrir carpeta…: la añade al panel lateral (arriba del todo)."""
+        dialog = Gtk.FileChooserDialog(
+            title="Abrir carpeta", transient_for=self, action=Gtk.FileChooserAction.SELECT_FOLDER
+        )
+        dialog.add_buttons("_Cancelar", Gtk.ResponseType.CANCEL, "_Abrir", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        dialog.set_current_folder(self._default_folder())
+        response = dialog.run()
+        path = dialog.get_filename()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT and path:
+            self.app.add_folder(path)
+            self.show_sidebar()
+
+    def show_sidebar(self) -> None:
+        """Abre el panel lateral si estaba cerrado."""
+        if not self.sidebar.get_visible():
+            self.set_sidebar_visible(True)
 
     def _remember_recent(self, path: str) -> None:
         """Añade ``path`` a recientes (los de la app y los del sistema)."""
@@ -549,7 +595,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self.open_file(path)
 
     def _on_close_doc(self, *_args) -> None:
+        """Ctrl+W: vuelve a la bienvenida. Al reabrir la app se empezará ahí."""
         if self.confirm_discard():
+            self.app.settings.last_file = ""
+            self.app.save_settings()
             self._show_welcome()
 
     def _on_delete_event(self, *_args) -> bool:

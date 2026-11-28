@@ -8,26 +8,28 @@ docstring inicial con los detalles.
 ```
                   ┌───────────────────────────── GleeApp (app.py) ─────────────────────────────┐
                   │ settings (Settings)   recent (RecentFiles)   menu_model (Gio.Menu)          │
+                  │ folders (RecentFiles → folders.json)   _trees (folders.Node por carpeta)    │
                   │ acciones app.*: themes, dark, about, quit     theme (Theme), dark (bool)    │
                   │ CssProvider con themes.gtk_css(paleta)   system_theme (SystemTheme)        │
                   └───────────────┬──────────────────────────────────────────────────────────────┘
                                   │ crea una o varias
                   ┌───────────────▼──────────────── MainWindow (window.py) ─────────────────────┐
-                  │ acciones win.*: new, open, save, save-as, close-doc, edit-mode, undo, redo,  │
-                  │                 find, sidebar                                                 │
+                  │ acciones win.*: new, open, open-folder, save, save-as, close-doc, edit-mode, │
+                  │                 undo, redo, find, sidebar                                     │
                   │ estado: path, is_welcome                                                      │
                   │                                                                               │
                   │  ☰ + MenuBar (nombre del archivo en el título del WM) │ SearchBar              │
                   │  ┌─ outer_paned ─────────────────────────────────────────────────────┐       │
-                  │  │ Sidebar (sidebar.py) │ inner_paned: Editor (editor.py) │ Viewer   │       │
+                  │  │ Sidebar (sidebar.py) │ content_stack: WelcomePage (welcome.py)  o │       │
+                  │  │ recientes + árbol    │   inner_paned: Editor (editor.py) │ Viewer │       │
                   │  └───────────────────────────────────────────────────────────────────┘       │
                   └───────────────────────────────────────────────────────────────────────────────┘
 
-   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py
+   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py · folders.py
 ```
 
 **Regla de dependencias:** los módulos sin GTK no importan nada de GTK, y los
-widgets (`sidebar`, `editor`, `viewer`) no conocen la ventana ni la app; solo
+widgets (`sidebar`, `welcome`, `editor`, `viewer`) no conocen la ventana ni la app; solo
 emiten **señales**. La ventana conecta las señales con la lógica, y la app
 coordina lo que es común a todas las ventanas.
 
@@ -46,8 +48,46 @@ Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
                                                              └─▶ cada ventana: refresh_sidebar()
 ```
 
-Desde la línea de comandos o "Abrir con", GTK llama a `GleeApp.do_open`,
-que usa una ventana vacía o crea otra.
+Desde la línea de comandos (`glee x.md`) o "Abrir con", GTK llama a
+`GleeApp.do_open`, que usa una ventana vacía o crea otra. Si la ruta es una
+carpeta (`glee notas/`), se añade al panel con `GleeApp.add_folder`.
+
+### Arranque y bienvenida
+
+```
+GleeApp.do_activate (sin archivos)
+  └─ ventana nueva ─▶ _show_welcome()          (content_stack = "welcome")
+       └─ settings.last_file existe? ─▶ open_file(last_file)   (content_stack = "document")
+
+open_file / save_as ─▶ settings.last_file = settings.last_read_file = ruta
+Ctrl+W (close-doc)  ─▶ settings.last_file = ""  ─▶ _show_welcome()
+```
+
+`WelcomePage.set_mode(first_run, last_file)` elige los botones: la primera vez
+(no hay recientes ni carpetas) «Crear un .md / Abrir carpeta / Abrir archivo»;
+si no, «Abrir archivo / Abrir carpeta / Continuar con «last_read_file»». Los
+botones de crear y abrir usan directamente las acciones `win.*`.
+
+### Carpetas en el panel
+
+```
+Archivo → Abrir carpeta… / botón + del panel / "glee carpeta/"
+  └─▶ GleeApp.add_folder(ruta)
+        ├─ folders.add(ruta)              (folders.json, la última arriba)
+        ├─ _trees[ruta] = folders.scan_markdown_tree(ruta)
+        └─ notify_recent_changed ─▶ cada ventana: refresh_sidebar()
+                                      └─ Sidebar.refresh(recientes, app.folder_trees(), path, plegadas)
+```
+
+- `scan_markdown_tree` solo guarda los `.md` y las subcarpetas que los
+  contienen; ignora ocultas y `node_modules`, con límite de archivos y
+  profundidad. Se vuelve a escanear al arrancar y con el botón ↻.
+- En el `Gtk.TreeView`, un clic en una carpeta la pliega o despliega
+  (`row-activated` con `activate_on_single_click`). Las raíces plegadas se
+  guardan en `settings.collapsed_folders` (señal `folder-toggled`); las
+  subcarpetas abiertas se recuerdan solo durante la sesión.
+- Recientes muestra solo los `MAX_SIDEBAR_RECENTS` (4) primeros, aunque
+  `recent.json` guarda 20.
 
 ### Escribir en modo edición
 
@@ -95,7 +135,7 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 ### Panel lateral
 
 - `win.sidebar` es una acción booleana. El botón ☰ (`Gtk.ToggleButton`), la
-  casilla de Ver → Panel de recientes y `F9` la comparten, así que siempre
+  casilla de Ver → Panel lateral y `F9` la comparten, así que siempre
   están sincronizados.
 - **Cerrar arrastrando:** `MainWindow._on_paned_position` vigila la posición
   del separador. Si baja de `COLLAPSE_THRESHOLD` (80 px), `_check_collapse`
@@ -114,15 +154,17 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `__main__.py` | Arranque y mensaje si faltan librerías | `main()` |
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
 | `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
-| `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `WELCOME_MD`, `COLLAPSE_THRESHOLD` |
-| `sidebar.py`  | Lista de recientes | `Sidebar` (señales `file-activated`, `file-removed`, `clear-requested`) |
+| `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `content_stack`, `COLLAPSE_THRESHOLD` |
+| `sidebar.py`  | Recientes y árbol de carpetas | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`…), `MAX_SIDEBAR_RECENTS` |
+| `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
+| `folders.py`  | Árbol de `.md` de una carpeta | `scan_markdown_tree()`, `Node`, `MARKDOWN_EXTENSIONS` |
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`), `DEBOUNCE_MS` |
 | `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señal `open-file`) |
 | `renderer.py` | Markdown → HTML | `EXTENSIONS`, `render()` |
 | `themes.py`   | Paletas, packs, aleatorios, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `readable()`, `gtk_css()` |
 | `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch`, `SAMPLE_MD` |
 | `settings.py` | `config.json` | `Settings` |
-| `recent.py`   | `recent.json` | `RecentFiles` |
+| `recent.py`   | `recent.json` y `folders.json` | `RecentFiles`, `default_folders_path()` |
 | `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
 | `legacy.py`   | Copia config y recientes de `pastelmd` (nombre antiguo) | `migrate()` |
 
@@ -207,7 +249,7 @@ se guarda sola. Accede a ella con `self.app.settings.campo` y llama a
 python3 -m pytest tests/
 ```
 
-Cubren `themes`, `renderer`, `settings` y `recent`. La interfaz se prueba a
+Cubren `themes`, `renderer`, `settings`, `recent` y `folders`. La interfaz se prueba a
 mano. Lista de comprobación rápida:
 
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
@@ -215,10 +257,13 @@ mano. Lista de comprobación rápida:
 3. Arrastra el borde del panel a la izquierda hasta cerrarlo; vuelve con ☰.
 4. Abre Ver → Temas…: los clics solo cambian la vista previa, Cancelar no cambia nada, Aplicar sí. Pulsa Aleatorizar varias veces. Prueba también Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
 5. Modifica, cierra la ventana: debe preguntar si guardar.
-6. Clic en "ver la arquitectura" en el ejemplo: abre este archivo.
+. Con `XDG_CONFIG_HOME` y `XDG_STATE_HOME` apuntando a una carpeta vacía, `./run.sh`: bienvenida de primera vez.
+8. Abrir carpeta… (`Ctrl+Shift+O`): aparece en el panel bajo Recientes; un clic pliega/despliega carpetas y abre archivos. Abre otra: queda arriba. Clic derecho → Quitar del panel.
+9. Cierra la app con un archivo abierto y reábrela: vuelve ese archivo. `Ctrl+W`, cierra y reabre: bienvenida con «Continuar con…».
+10. `./run.sh docs/` con la app ya abierta: la carpeta llega a la misma ventana.
 
 ## Empaquetado
 
 `packaging/build-deb.sh` crea `dist/gleemd_<versión>_all.deb` con
-`dpkg-deb`. La versión se lee de `gleemd/__init__.py`, así que para publicar
+`dpkg-deb`. Instala `/usr/bin/gleemd` y el alias `/usr/bin/glee`. La versión se lee de `gleemd/__init__.py`, así que para publicar
 una versión nueva basta con cambiar `__version__` y volver a ejecutar el script.

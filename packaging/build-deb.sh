@@ -8,7 +8,7 @@
 #
 # Qué instala:
 #   /usr/lib/gleemd/gleemd/*.py                  código Python
-#   /usr/bin/gleemd                                lanzador
+#   /usr/bin/gleemd, /usr/bin/glee                 lanzador (glee es un alias)
 #   /usr/share/applications/gleemd.desktop         entrada del menú (asociada a .md)
 #   /usr/share/icons/hicolor/scalable/apps/gleemd.svg
 #   /usr/share/doc/gleemd/                          README y arquitectura
@@ -39,6 +39,8 @@ cat > "$BUILD/usr/bin/gleemd" <<'EOF'
 PYTHONPATH=/usr/lib/gleemd${PYTHONPATH:+:$PYTHONPATH} exec python3 -m gleemd "$@"
 EOF
 chmod 755 "$BUILD/usr/bin/gleemd"
+# Alias corto: "glee archivo.md" o "glee carpeta/".
+ln -s gleemd "$BUILD/usr/bin/glee"
 
 SIZE="$(du -sk "$BUILD/usr" | cut -f1)"
 cat > "$BUILD/DEBIAN/control" <<EOF

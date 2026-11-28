@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import APP_SLUG
@@ -53,6 +53,15 @@ class Settings:
     window_width: int = 1100
     window_height: int = 750
     window_maximized: bool = False
+    #: Archivo abierto al terminar la sesión; se reabre al arrancar. Vacío si
+    #: la sesión terminó en la pantalla de bienvenida (por ejemplo, tras Ctrl+W).
+    last_file: str = ""
+    #: Último archivo leído, aunque luego se cerrara (botón "Continuar con…").
+    last_read_file: str = ""
+    #: Carpetas raíz del panel que el usuario ha plegado.
+    collapsed_folders: list = field(default_factory=list)
+    #: Sección "Recientes" del panel desplegada.
+    sidebar_recents_expanded: bool = True
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":

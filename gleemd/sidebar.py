@@ -1,7 +1,19 @@
-"""Panel lateral de archivos recientes.
+"""Panel lateral: recientes (arriba) y carpetas importadas (debajo).
 
-Solo muestra la lista; no sabe nada de abrir archivos ni de configuración.
-Comunica lo que hace el usuario con señales, y la ventana decide qué hacer.
+::
+
+    Sidebar (Gtk.Box vertical, .pastel-sidebar)
+    ├── cabecera «▾ Recientes»  [limpiar]     ← un clic pliega/despliega
+    ├── Gtk.Revealer
+    │   └── Gtk.ListBox con los MAX_SIDEBAR_RECENTS más recientes (RecentRow)
+    ├── cabecera «Carpetas»     [+] [↻]
+    └── Gtk.Stack
+        ├── "tree":  Gtk.ScrolledWindow → Gtk.TreeView (una raíz por carpeta)
+        └── "empty": texto + botón «Abrir carpeta…»
+
+Solo muestra datos; no sabe nada de abrir archivos ni de configuración.
+Comunica lo que hace el usuario con señales y la ventana decide qué hacer.
+Los árboles de carpetas llegan ya escaneados (:class:`gleemd.folders.Node`).
 
 La apertura, el cierre y el arrastre del panel los gestiona
 :class:`gleemd.window.MainWindow`, porque dependen del ``Gtk.Paned`` que lo
@@ -12,11 +24,30 @@ from __future__ import annotations
 
 import os
 
-from .gtk_deps import GObject, Gtk, Pango
+from .gtk_deps import Gdk, GObject, Gtk, Pango
+
+#: Número de recientes que se muestran en el panel (se guardan más).
+MAX_SIDEBAR_RECENTS = 4
+
+# Columnas del Gtk.TreeStore del árbol de carpetas.
+COL_NAME, COL_PATH, COL_IS_DIR, COL_IS_ROOT, COL_ICON, COL_WEIGHT = range(6)
+
+ICON_FOLDER = "folder-symbolic"
+ICON_FOLDER_OPEN = "folder-open-symbolic"
+ICON_FILE = "text-x-generic-symbolic"
+
+
+def short_dir(path: str) -> str:
+    """Carpeta de ``path``, con ``~`` en lugar de la carpeta personal."""
+    folder = os.path.dirname(path)
+    home = os.path.expanduser("~")
+    if folder == home or folder.startswith(home + os.sep):
+        folder = "~" + folder[len(home) :]
+    return folder
 
 
 class RecentRow(Gtk.ListBoxRow):
-    """Fila de la lista: nombre del archivo, carpeta y botón ✕ para quitarla."""
+    """Fila de recientes: nombre del archivo, carpeta y botón ✕ para quitarla."""
 
     def __init__(self, path: str, exists: bool, current: bool):
         super().__init__()
@@ -29,15 +60,15 @@ class RecentRow(Gtk.ListBoxRow):
             self.get_style_context().add_class("current")
 
         box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        box.set_margin_start(10)
+        box.set_margin_start(14)
         box.set_margin_end(4)
-        box.set_margin_top(5)
-        box.set_margin_bottom(5)
+        box.set_margin_top(4)
+        box.set_margin_bottom(4)
 
         labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         name = Gtk.Label(label=os.path.basename(path), xalign=0)
         name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        folder = Gtk.Label(label=self._short_dir(path), xalign=0)
+        folder = Gtk.Label(label=short_dir(path), xalign=0)
         folder.set_ellipsize(Pango.EllipsizeMode.START)
         folder.get_style_context().add_class("recent-dir")
         labels.pack_start(name, False, False, 0)
@@ -52,29 +83,40 @@ class RecentRow(Gtk.ListBoxRow):
 
         self.add(box)
 
-    @staticmethod
-    def _short_dir(path: str) -> str:
-        """Carpeta del archivo, con ``~`` en lugar de la carpeta personal."""
-        folder = os.path.dirname(path)
-        home = os.path.expanduser("~")
-        if folder == home or folder.startswith(home + os.sep):
-            folder = "~" + folder[len(home) :]
-        return folder
+
+def _small_button(icon: str, tooltip: str) -> Gtk.Button:
+    """Botón plano con icono pequeño para las cabeceras de sección."""
+    button = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.MENU)
+    button.set_relief(Gtk.ReliefStyle.NONE)
+    button.set_tooltip_text(tooltip)
+    button.set_focus_on_click(False)
+    button.set_valign(Gtk.Align.CENTER)
+    return button
 
 
 class Sidebar(Gtk.Box):
-    """Panel con el título "Recientes", la lista y el botón "Limpiar lista".
+    """Panel lateral. Ver el docstring del módulo.
 
     Señales:
-        file-activated(path: str): el usuario hizo clic en un reciente.
-        file-removed(path: str): el usuario pulsó ✕ en un reciente.
-        clear-requested(): el usuario pulsó "Limpiar lista".
+        file-activated(path: str): clic en un reciente o en un archivo del árbol.
+        file-removed(path: str): ✕ en un reciente.
+        clear-requested(): botón «limpiar» de recientes.
+        recents-toggled(expanded: bool): se plegó o desplegó «Recientes».
+        open-folder-requested(): botón «+» o «Abrir carpeta…».
+        refresh-requested(): botón ↻ o «Actualizar» del menú contextual.
+        folder-removed(path: str): «Quitar del panel» en una carpeta raíz.
+        folder-toggled(path: str, expanded: bool): se plegó o desplegó una raíz.
     """
 
     __gsignals__ = {
         "file-activated": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
         "file-removed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
         "clear-requested": (GObject.SignalFlags.RUN_FIRST, None, ()),
+        "recents-toggled": (GObject.SignalFlags.RUN_FIRST, None, (bool,)),
+        "open-folder-requested": (GObject.SignalFlags.RUN_FIRST, None, ()),
+        "refresh-requested": (GObject.SignalFlags.RUN_FIRST, None, ()),
+        "folder-removed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "folder-toggled": (GObject.SignalFlags.RUN_FIRST, None, (str, bool)),
     }
 
     def __init__(self):
@@ -84,55 +126,281 @@ class Sidebar(Gtk.Box):
         # cerrarlo) porque la ventana lo añade con shrink=True.
         self.set_size_request(160, -1)
 
+        #: Subcarpetas desplegadas (rutas), recordadas entre refrescos.
+        self._expanded: set[str] = set()
+        #: Mientras se reconstruye el árbol no se emiten señales de plegado.
+        self._refreshing = False
+        self._current: str | None = None
+
+        self._build_recents()
+        self._build_folders()
+
+    # ------------------------------------------------------------- recientes
+
+    def _build_recents(self) -> None:
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        header.get_style_context().add_class("sidebar-header")
+        header.set_margin_top(6)
+
+        self.recents_toggle = Gtk.Button()
+        self.recents_toggle.set_relief(Gtk.ReliefStyle.NONE)
+        self.recents_toggle.set_focus_on_click(False)
+        self.recents_toggle.get_style_context().add_class("sidebar-section")
+        inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.recents_arrow = Gtk.Label(label="▾")
+        self.recents_arrow.get_style_context().add_class("sidebar-arrow")
         title = Gtk.Label(label="Recientes", xalign=0)
         title.get_style_context().add_class("sidebar-title")
-        title.set_margin_start(12)
-        title.set_margin_top(10)
-        title.set_margin_bottom(6)
-        self.pack_start(title, False, False, 0)
+        inner.pack_start(self.recents_arrow, False, False, 0)
+        inner.pack_start(title, True, True, 0)
+        self.recents_toggle.add(inner)
+        self.recents_toggle.connect("clicked", self._on_recents_toggle)
+        header.pack_start(self.recents_toggle, True, True, 0)
+
+        self.clear_button = _small_button("edit-clear-all-symbolic", "Limpiar recientes")
+        self.clear_button.connect("clicked", lambda _b: self.emit("clear-requested"))
+        header.pack_end(self.clear_button, False, False, 4)
+        self.pack_start(header, False, False, 0)
 
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         self.listbox.set_activate_on_single_click(True)
-        self.listbox.connect("row-activated", self._on_row_activated)
-        placeholder = Gtk.Label(label="Aún no hay archivos recientes.\nUsa Archivo → Abrir…")
-        placeholder.set_justify(Gtk.Justification.CENTER)
+        self.listbox.connect("row-activated", lambda _l, row: self.emit("file-activated", row.path))
+        placeholder = Gtk.Label(label="Aún no hay archivos recientes.")
         placeholder.get_style_context().add_class("recent-dir")
-        placeholder.set_margin_top(20)
+        placeholder.set_margin_top(6)
+        placeholder.set_margin_bottom(6)
         placeholder.show()
         self.listbox.set_placeholder(placeholder)
 
+        self.recents_revealer = Gtk.Revealer()
+        self.recents_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_DOWN)
+        self.recents_revealer.set_transition_duration(150)
+        self.recents_revealer.set_reveal_child(True)
+        self.recents_revealer.add(self.listbox)
+        self.pack_start(self.recents_revealer, False, False, 0)
+
+    def set_recents_expanded(self, expanded: bool) -> None:
+        """Pliega o despliega la sección «Recientes» (sin emitir señal)."""
+        self.recents_revealer.set_reveal_child(expanded)
+        self.recents_arrow.set_text("▾" if expanded else "▸")
+
+    def _on_recents_toggle(self, _button) -> None:
+        expanded = not self.recents_revealer.get_reveal_child()
+        self.set_recents_expanded(expanded)
+        self.emit("recents-toggled", expanded)
+
+    # -------------------------------------------------------------- carpetas
+
+    def _build_folders(self) -> None:
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        header.get_style_context().add_class("sidebar-header")
+        header.set_margin_top(8)
+        title = Gtk.Label(label="Carpetas", xalign=0)
+        title.get_style_context().add_class("sidebar-title")
+        title.set_margin_start(12)
+        header.pack_start(title, True, True, 0)
+        refresh = _small_button("view-refresh-symbolic", "Actualizar carpetas")
+        refresh.connect("clicked", lambda _b: self.emit("refresh-requested"))
+        header.pack_end(refresh, False, False, 4)
+        add = _small_button("list-add-symbolic", "Abrir carpeta… (Ctrl+Shift+O)")
+        add.connect("clicked", lambda _b: self.emit("open-folder-requested"))
+        header.pack_end(add, False, False, 0)
+        self.pack_start(header, False, False, 0)
+
+        # name, path, is_dir, is_root, icon, weight
+        self.store = Gtk.TreeStore(str, str, bool, bool, str, int)
+        self.tree = Gtk.TreeView(model=self.store)
+        self.tree.get_style_context().add_class("pastel-tree")
+        self.tree.set_headers_visible(False)
+        self.tree.set_activate_on_single_click(True)
+        self.tree.set_enable_search(False)
+        self.tree.set_tooltip_column(COL_PATH)
+        self.tree.set_level_indentation(4)
+
+        column = Gtk.TreeViewColumn()
+        icon = Gtk.CellRendererPixbuf()
+        column.pack_start(icon, False)
+        column.add_attribute(icon, "icon-name", COL_ICON)
+        text = Gtk.CellRendererText()
+        text.set_property("ellipsize", Pango.EllipsizeMode.END)
+        text.set_padding(4, 3)
+        column.pack_start(text, True)
+        column.add_attribute(text, "text", COL_NAME)
+        column.add_attribute(text, "weight", COL_WEIGHT)
+        self.tree.append_column(column)
+
+        self.tree.connect("row-activated", self._on_row_activated)
+        self.tree.connect("row-expanded", self._on_row_expanded)
+        self.tree.connect("row-collapsed", self._on_row_collapsed)
+        self.tree.connect("button-press-event", self._on_button_press)
+
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroller.add(self.listbox)
-        self.pack_start(scroller, True, True, 0)
+        scroller.add(self.tree)
 
-        self.clear_button = Gtk.Button(label="Limpiar lista")
-        self.clear_button.set_relief(Gtk.ReliefStyle.NONE)
-        self.clear_button.set_margin_start(6)
-        self.clear_button.set_margin_end(6)
-        self.clear_button.set_margin_top(4)
-        self.clear_button.set_margin_bottom(6)
-        self.clear_button.connect("clicked", lambda _b: self.emit("clear-requested"))
-        self.pack_end(self.clear_button, False, False, 0)
+        empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        empty.set_margin_top(16)
+        empty.set_margin_start(12)
+        empty.set_margin_end(12)
+        hint = Gtk.Label(label="Abre una carpeta para ver\naquí todos sus .md")
+        hint.set_justify(Gtk.Justification.CENTER)
+        hint.get_style_context().add_class("recent-dir")
+        empty.pack_start(hint, False, False, 0)
+        open_button = Gtk.Button(label="Abrir carpeta…")
+        open_button.set_halign(Gtk.Align.CENTER)
+        open_button.connect("clicked", lambda _b: self.emit("open-folder-requested"))
+        empty.pack_start(open_button, False, False, 0)
 
-    def refresh(self, paths: list[str], current: str | None, exists=os.path.isfile) -> None:
-        """Vuelve a construir la lista.
+        self.folders_stack = Gtk.Stack()
+        self.folders_stack.add_named(scroller, "tree")
+        self.folders_stack.add_named(empty, "empty")
+        self.pack_start(self.folders_stack, True, True, 0)
+
+    # --------------------------------------------------------------- refresco
+
+    def refresh(self, paths: list[str], trees: list, current: str | None,
+                collapsed: list[str] | None = None, exists=os.path.isfile) -> None:
+        """Vuelve a construir el panel.
 
         Args:
-            paths: rutas, de la más reciente a la más antigua.
+            paths: recientes, del más nuevo al más antiguo (se muestran los
+                :data:`MAX_SIDEBAR_RECENTS` primeros).
+            trees: árboles de las carpetas importadas (:class:`gleemd.folders.Node`),
+                en el orden en que se muestran.
             current: ruta del documento abierto (se resalta), o ``None``.
+            collapsed: carpetas raíz que el usuario dejó plegadas.
             exists: función para comprobar si un archivo existe (inyectable
                 para pruebas).
         """
+        self._current = current
+
         for child in self.listbox.get_children():
             self.listbox.remove(child)
-        for path in paths:
+        for path in paths[:MAX_SIDEBAR_RECENTS]:
             row = RecentRow(path, exists(path), path == current)
             row.remove_button.connect("clicked", lambda _b, p=path: self.emit("file-removed", p))
             self.listbox.add(row)
         self.listbox.show_all()
         self.clear_button.set_sensitive(bool(paths))
 
-    def _on_row_activated(self, _listbox, row: RecentRow) -> None:
-        self.emit("file-activated", row.path)
+        collapsed_set = set(collapsed or [])
+        self._refreshing = True
+        try:
+            self.store.clear()
+            current_iter = None
+            for root in trees:
+                root_iter = self.store.append(
+                    None, [root.name, root.path, True, True, ICON_FOLDER, int(Pango.Weight.BOLD)]
+                )
+                found = self._append_children(root_iter, root.children)
+                current_iter = current_iter or found
+                if root.path not in collapsed_set:
+                    self.tree.expand_row(self.store.get_path(root_iter), False)
+                    self._expand_remembered(root_iter)
+            self.tree.get_selection().unselect_all()
+            if current_iter is not None:
+                tree_path = self.store.get_path(current_iter)
+                self.tree.expand_to_path(tree_path)
+                self.tree.get_selection().select_path(tree_path)
+        finally:
+            self._refreshing = False
+        self.folders_stack.set_visible_child_name("tree" if trees else "empty")
+
+    def _append_children(self, parent, children) -> object:
+        """Añade ``children`` bajo ``parent``. Devuelve el iter del documento actual."""
+        found = None
+        for node in children:
+            if node.is_dir:
+                it = self.store.append(parent, [node.name, node.path, True, False, ICON_FOLDER, int(Pango.Weight.NORMAL)])
+                found = self._append_children(it, node.children) or found
+            else:
+                it = self.store.append(parent, [node.name, node.path, False, False, ICON_FILE, int(Pango.Weight.NORMAL)])
+                if node.path == self._current:
+                    found = it
+        return found
+
+    def _expand_remembered(self, parent) -> None:
+        """Despliega las subcarpetas que el usuario tenía abiertas."""
+        it = self.store.iter_children(parent)
+        while it is not None:
+            if self.store[it][COL_IS_DIR] and self.store[it][COL_PATH] in self._expanded:
+                self.tree.expand_row(self.store.get_path(it), False)
+                self._expand_remembered(it)
+            it = self.store.iter_next(it)
+
+    def _select_current(self) -> None:
+        """Deja seleccionada solo la fila del documento abierto."""
+        selection = self.tree.get_selection()
+        selection.unselect_all()
+        if not self._current:
+            return
+        found = []
+
+        def visit(_model, path, it):
+            if not self.store[it][COL_IS_DIR] and self.store[it][COL_PATH] == self._current:
+                found.append(path.copy())
+                return True
+            return False
+
+        self.store.foreach(visit)
+        if found:
+            selection.select_path(found[0])
+
+    # ------------------------------------------------------------ callbacks
+
+    def _on_row_activated(self, tree, path, _column) -> None:
+        row = self.store[self.store.get_iter(path)]
+        if row[COL_IS_DIR]:
+            # Un clic en una carpeta la pliega o la despliega.
+            if tree.row_expanded(path):
+                tree.collapse_row(path)
+            else:
+                tree.expand_row(path, False)
+            self._select_current()
+        else:
+            self.emit("file-activated", row[COL_PATH])
+
+    def _on_row_expanded(self, _tree, it, _path) -> None:
+        self.store[it][COL_ICON] = ICON_FOLDER_OPEN
+        if self._refreshing:
+            return
+        folder = self.store[it][COL_PATH]
+        if self.store[it][COL_IS_ROOT]:
+            self.emit("folder-toggled", folder, True)
+        else:
+            self._expanded.add(folder)
+            self._expand_remembered(it)
+
+    def _on_row_collapsed(self, _tree, it, _path) -> None:
+        self.store[it][COL_ICON] = ICON_FOLDER
+        if self._refreshing:
+            return
+        folder = self.store[it][COL_PATH]
+        if self.store[it][COL_IS_ROOT]:
+            self.emit("folder-toggled", folder, False)
+        else:
+            self._expanded.discard(folder)
+
+    def _on_button_press(self, tree, event) -> bool:
+        """Clic derecho en una carpeta raíz: menú Actualizar / Quitar del panel."""
+        if event.type != Gdk.EventType.BUTTON_PRESS or event.button != Gdk.BUTTON_SECONDARY:
+            return False
+        hit = tree.get_path_at_pos(int(event.x), int(event.y))
+        if hit is None:
+            return False
+        row = self.store[self.store.get_iter(hit[0])]
+        if not row[COL_IS_ROOT]:
+            return False
+        folder = row[COL_PATH]
+        menu = Gtk.Menu()
+        refresh = Gtk.MenuItem(label="Actualizar")
+        refresh.connect("activate", lambda _i: self.emit("refresh-requested"))
+        remove = Gtk.MenuItem(label="Quitar del panel")
+        remove.connect("activate", lambda _i: self.emit("folder-removed", folder))
+        menu.append(refresh)
+        menu.append(remove)
+        menu.show_all()
+        menu.attach_to_widget(tree, None)
+        menu.popup_at_pointer(event)
+        return True

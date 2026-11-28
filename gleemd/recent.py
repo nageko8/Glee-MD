@@ -31,6 +31,15 @@ def default_recent_path() -> Path:
     return Path(base) / APP_SLUG / "recent.json"
 
 
+def default_folders_path() -> Path:
+    """Ruta de ``folders.json`` (carpetas importadas en el panel lateral).
+
+    Mismo formato que ``recent.json``: la carpeta abierta más recientemente
+    va la primera.
+    """
+    return default_recent_path().with_name("folders.json")
+
+
 class RecentFiles:
     """Lista ordenada de rutas recientes, con persistencia en disco.
 

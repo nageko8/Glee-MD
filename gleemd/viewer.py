@@ -23,10 +23,11 @@ from __future__ import annotations
 import os
 from urllib.parse import unquote, urldefrag, urlparse
 
+from . import folders
 from .gtk_deps import GObject, Gtk, WebKit2
 
-#: Extensiones que se consideran Markdown al pulsar un enlace local.
-MARKDOWN_EXTENSIONS = (".md", ".markdown", ".mdown", ".mkd", ".txt")
+#: Extensiones que se abren en la app al pulsar un enlace local.
+MARKDOWN_EXTENSIONS = folders.MARKDOWN_EXTENSIONS + (".txt",)
 
 
 class Viewer(Gtk.ScrolledWindow):
