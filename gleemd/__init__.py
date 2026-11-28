@@ -11,7 +11,7 @@ Consulta ``docs/ARQUITECTURA.md`` para ver cómo encajan las piezas.
 """
 
 #: Versión de la aplicación. ``packaging/build-deb.sh`` la lee de aquí.
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 #: Nombre visible de la aplicación (título de ventana, diálogo "Acerca de").
 APP_NAME = "Glee MD"

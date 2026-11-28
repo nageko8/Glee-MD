@@ -37,10 +37,17 @@ del sistema.
   clic en un tema se ve una vista previa, y se aplica al pulsar **Aplicar**:
   - **Colores**: Azul, Verde, Rojo, Naranja, Amarillo, Morado, Turquesa,
     Magenta, Grafito y Sepia.
-  - **Pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa, Limón y Pastel aleatorio.
+  - **Pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa y Limón.
   - **Aleatorizar**: crea una paleta en la que cada color (fondo, texto,
     títulos, enlaces, acento) sale al azar, siempre con contraste legible.
-  - La app **arranca cada vez con un color normal al azar**.
+  - **Mis paletas**: con **Editar…** cambias cualquier color del tema
+    seleccionado (variantes clara y oscura por separado, con vista previa y aviso
+    de contraste) y con **Guardar…** lo guardas tal cual, por ejemplo una buena
+    paleta salida de Aleatorizar. Cada paleta es un archivo JSON en
+    `~/.config/gleemd/palettes/`: puedes **Importar…**, **Exportar…**,
+    **Eliminar** o abrir esa carpeta desde el propio diálogo.
+  - La app **recuerda el último tema aplicado**. La primera vez empieza con
+    un color normal al azar.
 - **Claro/oscuro**: arranca en el modo de tu sistema (tema GTK oscuro o claro)
   y lo sigue si lo cambias. **Ver → Modo oscuro** (`Ctrl+Shift+D`) lo cambia
   solo para la sesión actual. Cada tema tiene sus dos variantes.
@@ -55,7 +62,7 @@ del sistema.
 git clone https://github.com/nageko8/scaling-octo-broccoli.git
 cd scaling-octo-broccoli
 packaging/build-deb.sh
-sudo apt install ./dist/gleemd_0.4.0_all.deb
+sudo apt install ./dist/gleemd_0.5.0_all.deb
 ```
 
 `apt` instala también las dependencias. Después tendrás **Glee MD** en el
@@ -118,6 +125,7 @@ glee docs/ejemplo.md
 | Configuración    | `~/.config/gleemd/config.json`          |
 | Recientes        | `~/.local/state/gleemd/recent.json`     |
 | Carpetas del panel | `~/.local/state/gleemd/folders.json`  |
+| Mis paletas      | `~/.config/gleemd/palettes/*.json`     |
 
 Son JSON legibles. Si algo se rompe, bórralos con la app cerrada y vuelve a
 empezar con los valores por defecto.
@@ -144,6 +152,8 @@ gleemd/
   folders.py    árbol de .md de una carpeta (sin GTK)
   recent.py     lista de recientes        (sin GTK)
   themes_dialog.py  ventana emergente de temas
+  palette_editor.py editor de colores de una paleta
+  palettes.py   Mis paletas: un JSON por paleta (sin GTK)
   system_theme.py  detecta el modo claro/oscuro del sistema
   legacy.py     migración desde "Pastel MD" (0.1.0)
   gtk_deps.py   versiones de GTK/WebKit/GtkSourceView

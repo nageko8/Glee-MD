@@ -41,10 +41,12 @@ def default_config_path() -> Path:
 class Settings:
     """Preferencias de la aplicación. Cada campo se guarda tal cual en el JSON."""
 
-    # El tema y el modo oscuro no se guardan a propósito: la app arranca
-    # siempre con un color normal al azar (themes.random_normal) y en el modo
-    # claro/oscuro del sistema (system_theme.py). Las claves "theme" o
-    # "random_seed" de versiones anteriores se ignoran al cargar.
+    #: Último tema aplicado, como lo guarda themes.theme_to_dict(). Vacío la
+    #: primera vez: entonces se usa un color normal al azar. (En la 0.3.0
+    #: "theme" era un texto; al no ser un diccionario se ignora.)
+    theme: dict = field(default_factory=dict)
+    # El modo oscuro no se guarda a propósito: se toma del sistema al
+    # arrancar (system_theme.py).
     #: Panel lateral de recientes visible.
     sidebar_visible: bool = True
     #: Último ancho válido del panel lateral, en píxeles.
