@@ -1,0 +1,183 @@
+"""Vista de lectura: un WebKit2.WebView que muestra el Markdown renderizado.
+
+Responsabilidades:
+
+* Cargar el HTML que genera :mod:`pastelmd.renderer`, con la carpeta del
+  archivo como ``base_uri`` para que las imágenes relativas
+  (``![](img/foto.png)``) se vean.
+* Recordar la posición del scroll para que re-renderizar (al escribir en
+  modo edición o al cambiar de tema) no te devuelva arriba del todo.
+* Decidir qué pasa al pulsar un enlace:
+
+  - ``#ancla`` dentro del mismo documento → se deja navegar.
+  - otro archivo ``.md`` local → se emite la señal ``open-file`` y la
+    ventana lo abre (preguntando antes si hay cambios sin guardar).
+  - cualquier otra cosa (http, mailto, PDF...) → se abre con la aplicación
+    predeterminada del sistema. El WebView nunca sale del documento.
+
+* Buscar texto (Ctrl+F en modo lectura) con el ``FindController`` de WebKit.
+"""
+
+from __future__ import annotations
+
+import os
+from urllib.parse import unquote, urldefrag, urlparse
+
+from .gtk_deps import GObject, Gtk, WebKit2
+
+#: Extensiones que se consideran Markdown al pulsar un enlace local.
+MARKDOWN_EXTENSIONS = (".md", ".markdown", ".mdown", ".mkd", ".txt")
+
+
+class Viewer(Gtk.ScrolledWindow):
+    """Contenedor con el WebView de lectura.
+
+    Señales:
+        open-file(path: str): se ha pulsado un enlace a un archivo Markdown local.
+    """
+
+    __gsignals__ = {
+        "open-file": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+    }
+
+    def __init__(self):
+        super().__init__()
+        self._scroll_y = 0.0
+        self._base_uri = "file:///"
+
+        # El UserContentManager permite que el JavaScript de la página nos
+        # mande mensajes. El script del final de renderer.build_document()
+        # envía window.scrollY por el canal "scroll" cada vez que cambia.
+        self._content_manager = WebKit2.UserContentManager()
+        self._content_manager.connect("script-message-received::scroll", self._on_scroll_message)
+        self._content_manager.register_script_message_handler("scroll")
+
+        self.webview = WebKit2.WebView.new_with_user_content_manager(self._content_manager)
+        settings = self.webview.get_settings()
+        settings.set_enable_developer_extras(False)
+        settings.set_enable_write_console_messages_to_stdout(False)
+        # Necesario para que el documento (cargado como file://) pueda
+        # mostrar imágenes de rutas relativas en el disco.
+        settings.set_allow_file_access_from_file_urls(True)
+
+        self.webview.connect("decide-policy", self._on_decide_policy)
+        self.webview.connect("context-menu", self._on_context_menu)
+        self.add(self.webview)
+
+    # ------------------------------------------------------------------ carga
+
+    def load(self, html: str, base_dir: str | None, keep_scroll: bool = True) -> None:
+        """Muestra ``html``.
+
+        Args:
+            html: documento completo (ver ``renderer.render``).
+            base_dir: carpeta del archivo para resolver rutas relativas, o
+                ``None`` si el documento aún no se ha guardado.
+            keep_scroll: si es ``False`` se vuelve arriba (al abrir otro archivo).
+
+        Nota: la posición del scroll ya se ha incrustado en ``html`` por la
+        ventana (con :attr:`scroll_y`); aquí solo se reinicia si hace falta.
+        """
+        if not keep_scroll:
+            self._scroll_y = 0.0
+        directory = base_dir or os.path.expanduser("~")
+        # La barra final es importante: sin ella "img.png" se resolvería
+        # respecto a la carpeta padre.
+        self._base_uri = "file://" + os.path.join(directory, "")
+        self.webview.load_html(html, self._base_uri)
+
+    @property
+    def scroll_y(self) -> float:
+        """Última posición vertical conocida del documento (píxeles)."""
+        return self._scroll_y
+
+    def reset_scroll(self) -> None:
+        """Olvida la posición del scroll (el próximo documento empieza arriba)."""
+        self._scroll_y = 0.0
+
+    def _on_scroll_message(self, _manager, message) -> None:
+        # En WebKit2GTK 4.x llega un JavascriptResult; en versiones nuevas
+        # llega directamente un JavaScriptCore.Value. Soportamos ambos.
+        value = message.get_js_value() if hasattr(message, "get_js_value") else message
+        try:
+            self._scroll_y = float(value.to_double())
+        except (TypeError, ValueError):
+            pass
+
+    # ----------------------------------------------------------- navegación
+
+    def _on_decide_policy(self, _webview, decision, decision_type) -> bool:
+        """Intercepta las navegaciones (ver docstring del módulo)."""
+        if decision_type != WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            return False
+        action = decision.get_navigation_action()
+        if action.get_navigation_type() != WebKit2.NavigationType.LINK_CLICKED:
+            # Cargas propias (load_html), recargas, etc.: se permiten.
+            return False
+
+        uri = action.get_request().get_uri()
+        without_fragment, _fragment = urldefrag(uri)
+        if without_fragment == self._base_uri or without_fragment == self._base_uri.rstrip("/"):
+            return False  # Enlace a un #ancla del propio documento.
+
+        decision.ignore()
+        parsed = urlparse(uri)
+        if parsed.scheme == "file":
+            path = unquote(parsed.path)
+            if path.lower().endswith(MARKDOWN_EXTENSIONS) and os.path.isfile(path):
+                self.emit("open-file", path)
+                return True
+        self._open_external(uri)
+        return True
+
+    def _open_external(self, uri: str) -> None:
+        """Abre ``uri`` con la aplicación predeterminada (navegador, correo...)."""
+        try:
+            Gtk.show_uri_on_window(self.get_toplevel(), uri, Gtk.get_current_event_time())
+        except Exception as exc:  # noqa: BLE001 - mostrar el error es suficiente
+            print(f"pastelmd: no se pudo abrir {uri}: {exc}")
+
+    def _on_context_menu(self, _webview, menu, _event, _hit) -> bool:
+        """Deja solo las entradas útiles del menú contextual (copiar, etc.).
+
+        Se quitan "Recargar", "Atrás", "Adelante" e "Inspeccionar", que no
+        tienen sentido en un documento local.
+        """
+        hide = {
+            WebKit2.ContextMenuAction.RELOAD,
+            WebKit2.ContextMenuAction.GO_BACK,
+            WebKit2.ContextMenuAction.GO_FORWARD,
+            WebKit2.ContextMenuAction.STOP,
+            WebKit2.ContextMenuAction.INSPECT_ELEMENT,
+            WebKit2.ContextMenuAction.OPEN_LINK_IN_NEW_WINDOW,
+            WebKit2.ContextMenuAction.DOWNLOAD_LINK_TO_DISK,
+            WebKit2.ContextMenuAction.OPEN_IMAGE_IN_NEW_WINDOW,
+            WebKit2.ContextMenuAction.DOWNLOAD_IMAGE_TO_DISK,
+        }
+        for item in list(menu.get_items()):
+            if item.get_stock_action() in hide:
+                menu.remove(item)
+        return False
+
+    # ---------------------------------------------------------------- buscar
+
+    def search(self, text: str, forward: bool = True) -> None:
+        """Resalta ``text`` en el documento y salta a la siguiente coincidencia.
+
+        Con ``text`` vacío se quita el resaltado.
+        """
+        finder = self.webview.get_find_controller()
+        if not text:
+            finder.search_finish()
+            return
+        if finder.get_search_text() == text:
+            finder.search_next() if forward else finder.search_previous()
+            return
+        options = WebKit2.FindOptions.CASE_INSENSITIVE | WebKit2.FindOptions.WRAP_AROUND
+        if not forward:
+            options |= WebKit2.FindOptions.BACKWARDS
+        finder.search(text, options, 1000)
+
+    def search_finish(self) -> None:
+        """Quita el resaltado de búsqueda."""
+        self.webview.get_find_controller().search_finish()

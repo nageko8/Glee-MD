@@ -1,0 +1,649 @@
+"""Ventana principal de Pastel MD.
+
+Estructura de widgets::
+
+    MainWindow (Gtk.ApplicationWindow, sin HeaderBar → marco nativo del WM)
+    └── Gtk.Box vertical
+        ├── fila superior (Gtk.Box horizontal)
+        │   ├── botón ☰ (Gtk.ToggleButton, acción win.sidebar)
+        │   └── Gtk.MenuBar  (Archivo · Editar · Ver · Ayuda, modelo de app.py)
+        ├── barra de herramientas (.pastel-toolbar)
+        │   ├── botón "Editar" (acción win.edit-mode)
+        │   ├── nombre del documento + punto de "sin guardar"
+        │   └── interruptor "Oscuro" (acción app.dark)
+        ├── Gtk.SearchBar (Ctrl+F)
+        └── outer_paned (Gtk.Paned horizontal, .pastel-paned)
+            ├── Sidebar (recientes)            ← se cierra arrastrando o con ☰
+            └── inner_paned (Gtk.Paned horizontal)
+                ├── Editor                      ← solo visible en modo edición
+                └── Viewer (vista de lectura / vista previa)
+
+Estado del documento
+--------------------
+* ``self.path``: ruta del archivo abierto, o ``None`` si no se ha guardado.
+* ``self.is_welcome``: se muestra la página de bienvenida (no hay documento).
+* El texto vive siempre en el buffer del :class:`Editor`, también en modo
+  lectura; la vista renderiza ese texto.
+
+Panel lateral: cómo se cierra arrastrando
+-----------------------------------------
+GtkPaned no tiene la opción de "colapsar" un lado. Por eso
+:meth:`_on_paned_position` vigila la posición del separador. Cuando baja de
+:data:`COLLAPSE_THRESHOLD` píxeles, espera a que se suelte el botón del ratón
+(comprobándolo cada poco con :meth:`_check_collapse`) y entonces oculta el
+panel del todo. Al ocultar el hijo de un Paned, el otro hijo ocupa todo el
+espacio. Para volver a abrirlo hay que usar el botón ☰ (o F9 / Ver → Panel
+de recientes); se reabre con el último ancho válido.
+"""
+
+from __future__ import annotations
+
+import os
+
+from . import APP_NAME, renderer
+from .editor import Editor
+from .gtk_deps import Gdk, Gio, GLib, Gtk, Pango
+from .sidebar import Sidebar
+from .viewer import Viewer
+
+#: Si el panel lateral queda más estrecho que esto al soltar el ratón, se cierra.
+COLLAPSE_THRESHOLD = 80
+
+#: Ancho con el que se abre el panel si no hay uno guardado válido.
+DEFAULT_SIDEBAR_WIDTH = 240
+
+#: Texto de la página que se ve cuando no hay ningún documento abierto.
+WELCOME_MD = """\
+# Bienvenido a Pastel MD
+
+Un lector y editor de **Markdown** sencillo y con colores suaves.
+
+## Primeros pasos
+
+- **Archivo → Abrir…** (`Ctrl+O`) para leer un archivo `.md`.
+- **Archivo → Nuevo** (`Ctrl+N`) para escribir uno desde cero.
+- Los archivos se abren en **modo lectura**. Pulsa **Editar** en la barra
+  (`Ctrl+E`) para editarlos con vista previa en directo.
+- El botón **☰** de la esquina superior izquierda abre y cierra el panel de
+  **recientes**. También puedes cerrarlo arrastrando su borde hacia la izquierda.
+- En **Ver → Temas** tienes varios temas pastel y uno **aleatorio**.
+  El interruptor **Oscuro** cambia entre claro y oscuro.
+
+## Atajos
+
+| Acción | Atajo |
+|---|---|
+| Nuevo | `Ctrl+N` |
+| Abrir | `Ctrl+O` |
+| Guardar / Guardar como | `Ctrl+S` / `Ctrl+Shift+S` |
+| Modo edición | `Ctrl+E` |
+| Buscar | `Ctrl+F` |
+| Panel de recientes | `F9` |
+| Modo oscuro | `Ctrl+Shift+D` |
+| Salir | `Ctrl+Q` |
+"""
+
+
+class MainWindow(Gtk.ApplicationWindow):
+    """Ventana con un documento. Ver el docstring del módulo."""
+
+    def __init__(self, app):
+        super().__init__(application=app, title=APP_NAME)
+        self.app = app
+        self.path: str | None = None
+        self.is_welcome = True
+        self._edit_split_done = False
+        self._collapse_check_id = 0
+
+        settings = app.settings
+        self.set_default_size(settings.window_width, settings.window_height)
+        if settings.window_maximized:
+            self.maximize()
+        # El menú lo ponemos nosotros (junto al botón ☰), no GTK.
+        self.set_show_menubar(False)
+
+        self._create_actions()
+        self._build_ui()
+
+        self.connect("delete-event", self._on_delete_event)
+        self.connect("key-press-event", self._on_key_press)
+
+        self._show_welcome()
+        self.refresh_sidebar()
+
+    # ================================================================ interfaz
+
+    def _build_ui(self) -> None:
+        """Crea todos los widgets (ver el árbol en el docstring del módulo)."""
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(root)
+
+        # --- Fila superior: botón ☰ + menú nativo -------------------------
+        top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.sidebar_button = Gtk.ToggleButton(label="☰")
+        self.sidebar_button.set_action_name("win.sidebar")
+        self.sidebar_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.sidebar_button.set_tooltip_text("Mostrar u ocultar recientes (F9)")
+        self.sidebar_button.set_focus_on_click(False)
+        top.pack_start(self.sidebar_button, False, False, 0)
+        menubar = Gtk.MenuBar.new_from_model(self.app.menu_model)
+        top.pack_start(menubar, True, True, 0)
+        root.pack_start(top, False, False, 0)
+
+        # --- Barra de herramientas ----------------------------------------
+        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        toolbar.get_style_context().add_class("pastel-toolbar")
+        toolbar.set_border_width(4)
+
+        self.edit_button = Gtk.ToggleButton(label="✎ Editar")
+        self.edit_button.set_action_name("win.edit-mode")
+        self.edit_button.set_tooltip_text("Cambiar entre lectura y edición (Ctrl+E)")
+        toolbar.pack_start(self.edit_button, False, False, 0)
+
+        self.title_label = Gtk.Label(xalign=0)
+        self.title_label.get_style_context().add_class("doc-title")
+        self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.modified_dot = Gtk.Label(label="●")
+        self.modified_dot.get_style_context().add_class("modified-dot")
+        self.modified_dot.set_tooltip_text("Cambios sin guardar")
+        self.modified_dot.set_no_show_all(True)
+        toolbar.pack_start(self.title_label, True, True, 4)
+        toolbar.pack_start(self.modified_dot, False, False, 0)
+
+        dark_switch = Gtk.Switch()
+        dark_switch.set_action_name("app.dark")
+        dark_switch.set_valign(Gtk.Align.CENTER)
+        dark_switch.set_tooltip_text("Modo oscuro (Ctrl+Shift+D)")
+        toolbar.pack_end(dark_switch, False, False, 0)
+        toolbar.pack_end(Gtk.Label(label="Oscuro"), False, False, 0)
+        root.pack_start(toolbar, False, False, 0)
+
+        # --- Barra de búsqueda --------------------------------------------
+        self.search_entry = Gtk.SearchEntry()
+        self.search_entry.set_width_chars(30)
+        self.search_entry.connect("search-changed", lambda e: self._search(e.get_text(), True))
+        self.search_entry.connect("activate", lambda e: self._search(e.get_text(), True))
+        self.search_entry.connect("next-match", lambda e: self._search(e.get_text(), True))
+        self.search_entry.connect("previous-match", lambda e: self._search(e.get_text(), False))
+        self.search_entry.connect("stop-search", lambda _e: self._close_search())
+        self.search_bar = Gtk.SearchBar()
+        self.search_bar.add(self.search_entry)
+        self.search_bar.connect_entry(self.search_entry)
+        self.search_bar.set_show_close_button(True)
+        root.pack_start(self.search_bar, False, False, 0)
+
+        # --- Zona principal: panel | (editor | vista) ----------------------
+        self.sidebar = Sidebar()
+        self.sidebar.connect("file-activated", lambda _s, p: self.request_open(p))
+        self.sidebar.connect("file-removed", lambda _s, p: self._remove_recent(p))
+        self.sidebar.connect("clear-requested", lambda _s: self._clear_recents())
+
+        self.editor = Editor()
+        self.editor.connect("content-changed", self._on_content_changed)
+        self.editor.connect("modified-changed", lambda _e, _m: self._update_title())
+
+        self.viewer = Viewer()
+        self.viewer.connect("open-file", lambda _v, p: self.request_open(p))
+
+        self.inner_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.inner_paned.get_style_context().add_class("pastel-paned")
+        self.inner_paned.pack1(self.editor, True, False)
+        self.inner_paned.pack2(self.viewer, True, False)
+
+        self.outer_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.outer_paned.get_style_context().add_class("pastel-paned")
+        # resize=False: al agrandar la ventana crece el contenido, no el panel.
+        # shrink=True: permite arrastrar el panel por debajo de su tamaño
+        # mínimo, que es lo que hace posible "cerrarlo arrastrando".
+        self.outer_paned.pack1(self.sidebar, False, True)
+        self.outer_paned.pack2(self.inner_paned, True, False)
+        width = self.app.settings.sidebar_width
+        self.outer_paned.set_position(width if width >= COLLAPSE_THRESHOLD else DEFAULT_SIDEBAR_WIDTH)
+        self.outer_paned.connect("notify::position", self._on_paned_position)
+        root.pack_start(self.outer_paned, True, True, 0)
+
+        root.show_all()
+        # Estado inicial de las partes que pueden estar ocultas.
+        self.sidebar.set_visible(self.app.settings.sidebar_visible)
+        self.editor.set_visible(False)
+
+    # ================================================================ acciones
+
+    def _create_actions(self) -> None:
+        """Registra las acciones ``win.*`` que usan el menú, los botones y los atajos.
+
+        Los atajos de teclado se asignan en ``app.py`` con ``set_accels_for_action``.
+        """
+        simple = {
+            "new": self._on_new,
+            "open": self._on_open,
+            "save": lambda *_: self.save(),
+            "save-as": lambda *_: self.save_as(),
+            "close-doc": self._on_close_doc,
+            "undo": lambda *_: self.editor.undo(),
+            "redo": lambda *_: self.editor.redo(),
+            "find": lambda *_: self._toggle_search(),
+        }
+        for name, callback in simple.items():
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", callback)
+            self.add_action(action)
+
+        # Acciones con estado booleano: un ToggleButton o un elemento de menú
+        # con casilla enlazado a ellas muestra el estado automáticamente.
+        self.edit_action = Gio.SimpleAction.new_stateful("edit-mode", None, GLib.Variant("b", False))
+        self.edit_action.connect("change-state", lambda a, v: self.set_edit_mode(v.get_boolean()))
+        self.add_action(self.edit_action)
+
+        visible = self.app.settings.sidebar_visible
+        self.sidebar_action = Gio.SimpleAction.new_stateful("sidebar", None, GLib.Variant("b", visible))
+        self.sidebar_action.connect("change-state", lambda a, v: self.set_sidebar_visible(v.get_boolean()))
+        self.add_action(self.sidebar_action)
+
+    def _action(self, name: str) -> Gio.SimpleAction:
+        return self.lookup_action(name)
+
+    def _update_action_sensitivity(self) -> None:
+        """Activa o desactiva acciones según el estado (bienvenida, modo)."""
+        editing = self.edit_action.get_state().get_boolean()
+        for name in ("save", "save-as", "close-doc"):
+            self._action(name).set_enabled(not self.is_welcome)
+        for name in ("undo", "redo"):
+            self._action(name).set_enabled(editing)
+
+    # ============================================================ documento
+
+    def _show_welcome(self) -> None:
+        """Muestra la página de bienvenida (estado "sin documento")."""
+        self.path = None
+        self.is_welcome = True
+        self.editor.set_text("")
+        self.viewer.reset_scroll()
+        self.set_edit_mode(False)
+        self.render(keep_scroll=False)
+        self._update_title()
+        self.refresh_sidebar()
+
+    def request_open(self, path: str) -> None:
+        """Abre ``path`` preguntando antes si hay cambios sin guardar.
+
+        Es lo que llaman el panel de recientes y los enlaces entre archivos.
+        """
+        if os.path.abspath(path) == self.path:
+            return
+        if not os.path.isfile(path):
+            self._ask_remove_missing(path)
+            return
+        if self.confirm_discard():
+            self.open_file(path)
+
+    def open_file(self, path: str) -> bool:
+        """Carga ``path`` en esta ventana, en modo lectura. Devuelve si lo logró.
+
+        No pregunta por cambios sin guardar: eso lo hace quien lo llama.
+        """
+        path = os.path.abspath(path)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError as exc:
+            self._error_dialog("No se pudo abrir el archivo", f"{path}\n\n{exc.strerror or exc}")
+            return False
+
+        self.path = path
+        self.is_welcome = False
+        self.editor.set_text(text)
+        self.viewer.reset_scroll()
+        self.set_edit_mode(False)
+        self.render(keep_scroll=False)
+        self._update_title()
+        self._remember_recent(path)
+        return True
+
+    def new_document(self) -> None:
+        """Empieza un documento vacío, directamente en modo edición."""
+        self.path = None
+        self.is_welcome = False
+        self.editor.set_text("")
+        self.viewer.reset_scroll()
+        self.set_edit_mode(True)
+        self.render(keep_scroll=False)
+        self._update_title()
+        self.refresh_sidebar()
+
+    def save(self) -> bool:
+        """Guarda en ``self.path`` (o pregunta dónde). Devuelve si se guardó."""
+        if self.is_welcome:
+            return False
+        if self.path is None:
+            return self.save_as()
+        return self._write(self.path)
+
+    def save_as(self) -> bool:
+        """Pregunta una ruta con el diálogo nativo y guarda ahí."""
+        if self.is_welcome:
+            return False
+        dialog = Gtk.FileChooserDialog(
+            title="Guardar como", transient_for=self, action=Gtk.FileChooserAction.SAVE
+        )
+        dialog.add_buttons("_Cancelar", Gtk.ResponseType.CANCEL, "_Guardar", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        dialog.set_do_overwrite_confirmation(True)
+        self._add_markdown_filters(dialog)
+        if self.path:
+            dialog.set_filename(self.path)
+        else:
+            dialog.set_current_folder(self._default_folder())
+            dialog.set_current_name("sin-titulo.md")
+        response = dialog.run()
+        path = dialog.get_filename()
+        dialog.destroy()
+        if response != Gtk.ResponseType.ACCEPT or not path:
+            return False
+        if not os.path.splitext(path)[1]:
+            path += ".md"
+        if not self._write(path):
+            return False
+        self.path = os.path.abspath(path)
+        self._update_title()
+        self._remember_recent(self.path)
+        self.render()  # La carpeta base de las imágenes puede haber cambiado.
+        return True
+
+    def _write(self, path: str) -> bool:
+        """Escribe el texto del editor en ``path`` de forma atómica."""
+        tmp = f"{path}.pastelmd-tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(self.editor.get_text())
+            os.replace(tmp, path)
+        except OSError as exc:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            self._error_dialog("No se pudo guardar el archivo", f"{path}\n\n{exc.strerror or exc}")
+            return False
+        self.editor.set_modified(False)
+        return True
+
+    def confirm_discard(self) -> bool:
+        """Si hay cambios sin guardar, pregunta qué hacer.
+
+        Devuelve ``True`` si se puede seguir (se guardó o se descartó) y
+        ``False`` si el usuario canceló.
+        """
+        if self.is_welcome or not self.editor.is_modified():
+            return True
+        name = os.path.basename(self.path) if self.path else "Sin título"
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.NONE,
+            text=f"¿Guardar los cambios de «{name}»?",
+        )
+        dialog.format_secondary_text("Si no los guardas, se perderán.")
+        dialog.add_buttons(
+            "_Descartar", Gtk.ResponseType.REJECT,
+            "_Cancelar", Gtk.ResponseType.CANCEL,
+            "_Guardar", Gtk.ResponseType.ACCEPT,
+        )
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        response = dialog.run()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT:
+            return self.save()
+        return response == Gtk.ResponseType.REJECT
+
+    # ============================================================== render
+
+    def render(self, keep_scroll: bool = True) -> None:
+        """Renderiza el texto actual (o la bienvenida) en la vista.
+
+        Args:
+            keep_scroll: mantener la posición de lectura. ``False`` al abrir
+                un documento distinto.
+        """
+        text = WELCOME_MD if self.is_welcome else self.editor.get_text()
+        title = os.path.basename(self.path) if self.path else "Sin título"
+        scroll = self.viewer.scroll_y if keep_scroll else 0.0
+        html = renderer.render(text, self.app.current_palette(), title, scroll)
+        base_dir = os.path.dirname(self.path) if self.path else None
+        self.viewer.load(html, base_dir, keep_scroll)
+
+    def apply_theme(self) -> None:
+        """Aplica el tema activo a esta ventana (lo llama la app al cambiarlo).
+
+        El CSS de GTK ya lo ha cargado la app para toda la pantalla; aquí
+        falta el esquema del editor y volver a pintar la vista.
+        """
+        self.editor.set_dark(self.app.settings.dark)
+        self.render(keep_scroll=True)
+
+    def _on_content_changed(self, _editor) -> None:
+        # Solo hace falta actualizar la vista previa si se está editando.
+        if self.edit_action.get_state().get_boolean():
+            self.render(keep_scroll=True)
+
+    # ================================================================ modos
+
+    def set_edit_mode(self, editing: bool) -> None:
+        """Cambia entre modo lectura (``False``) y edición (``True``).
+
+        En la página de bienvenida, entrar en edición crea un documento nuevo.
+        """
+        if editing and self.is_welcome:
+            self.new_document()
+            return
+        self.edit_action.set_state(GLib.Variant("b", editing))
+        self.editor.set_visible(editing)
+        if editing:
+            if not self._edit_split_done:
+                # La primera vez, repartir el espacio a medias.
+                width = self.inner_paned.get_allocated_width()
+                if width > 1:
+                    self.inner_paned.set_position(width // 2)
+                    self._edit_split_done = True
+            self.editor.focus()
+        self._update_action_sensitivity()
+
+    # ========================================================= panel lateral
+
+    def set_sidebar_visible(self, visible: bool) -> None:
+        """Muestra u oculta el panel de recientes y guarda la preferencia."""
+        settings = self.app.settings
+        self.sidebar_action.set_state(GLib.Variant("b", visible))
+        if visible:
+            width = settings.sidebar_width
+            if width < COLLAPSE_THRESHOLD:
+                width = DEFAULT_SIDEBAR_WIDTH
+            self.sidebar.set_visible(True)
+            self.outer_paned.set_position(width)
+        else:
+            self.sidebar.set_visible(False)
+        settings.sidebar_visible = visible
+        self.app.save_settings()
+
+    def _on_paned_position(self, paned, _pspec) -> None:
+        """Vigila el separador del panel (ver docstring del módulo)."""
+        if not self.sidebar.get_visible():
+            return
+        position = paned.get_position()
+        if position >= COLLAPSE_THRESHOLD:
+            self.app.settings.sidebar_width = position
+        elif not self._collapse_check_id:
+            self._collapse_check_id = GLib.timeout_add(120, self._check_collapse)
+
+    def _check_collapse(self) -> bool:
+        """Cierra el panel si sigue estrecho y ya no se está arrastrando."""
+        if self._mouse_button_down():
+            return GLib.SOURCE_CONTINUE  # Sigue arrastrando: volver a mirar luego.
+        self._collapse_check_id = 0
+        if self.sidebar.get_visible() and self.outer_paned.get_position() < COLLAPSE_THRESHOLD:
+            self.set_sidebar_visible(False)
+        return GLib.SOURCE_REMOVE
+
+    def _mouse_button_down(self) -> bool:
+        """``True`` si el botón principal del ratón está pulsado ahora mismo."""
+        gdk_window = self.get_window()
+        if gdk_window is None:
+            return False
+        seat = self.get_display().get_default_seat()
+        pointer = seat.get_pointer() if seat else None
+        if pointer is None:
+            return False
+        _win, _x, _y, mask = gdk_window.get_device_position(pointer)
+        return bool(mask & Gdk.ModifierType.BUTTON1_MASK)
+
+    def refresh_sidebar(self) -> None:
+        """Vuelve a pintar la lista de recientes (la app lo llama en todas las ventanas)."""
+        self.sidebar.refresh(self.app.recent.items, self.path)
+
+    def _remember_recent(self, path: str) -> None:
+        """Añade ``path`` a recientes (los de la app y los del sistema)."""
+        self.app.recent.add(path)
+        try:
+            Gtk.RecentManager.get_default().add_item(Gio.File.new_for_path(path).get_uri())
+        except Exception:  # noqa: BLE001 - los recientes del sistema son opcionales
+            pass
+        self.app.notify_recent_changed()
+
+    def _remove_recent(self, path: str) -> None:
+        self.app.recent.remove(path)
+        self.app.notify_recent_changed()
+
+    def _clear_recents(self) -> None:
+        self.app.recent.clear()
+        self.app.notify_recent_changed()
+
+    def _ask_remove_missing(self, path: str) -> None:
+        """Un reciente ya no existe: ofrecer quitarlo de la lista."""
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.YES_NO,
+            text="El archivo ya no existe",
+        )
+        dialog.format_secondary_text(f"{path}\n\n¿Quitarlo de la lista de recientes?")
+        response = dialog.run()
+        dialog.destroy()
+        if response == Gtk.ResponseType.YES:
+            self._remove_recent(path)
+
+    # =============================================================== buscar
+
+    def _toggle_search(self) -> None:
+        if self.search_bar.get_search_mode():
+            self._close_search()
+        else:
+            self.search_bar.set_search_mode(True)
+            self.search_entry.grab_focus()
+
+    def _close_search(self) -> None:
+        self.search_bar.set_search_mode(False)
+        self.editor.search_finish()
+        self.viewer.search_finish()
+
+    def _search(self, text: str, forward: bool) -> None:
+        """Busca en el editor si se está editando y, si no, en la vista."""
+        if self.edit_action.get_state().get_boolean():
+            self.editor.search(text, forward)
+        else:
+            self.viewer.search(text, forward)
+
+    # ================================================== callbacks de acciones
+
+    def _on_new(self, *_args) -> None:
+        if self.confirm_discard():
+            self.new_document()
+
+    def _on_open(self, *_args) -> None:
+        if not self.confirm_discard():
+            return
+        dialog = Gtk.FileChooserDialog(title="Abrir", transient_for=self, action=Gtk.FileChooserAction.OPEN)
+        dialog.add_buttons("_Cancelar", Gtk.ResponseType.CANCEL, "_Abrir", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        self._add_markdown_filters(dialog)
+        dialog.set_current_folder(self._default_folder())
+        response = dialog.run()
+        path = dialog.get_filename()
+        dialog.destroy()
+        if response == Gtk.ResponseType.ACCEPT and path:
+            self.open_file(path)
+
+    def _on_close_doc(self, *_args) -> None:
+        if self.confirm_discard():
+            self._show_welcome()
+
+    def _on_delete_event(self, *_args) -> bool:
+        """Al cerrar la ventana: confirmar cambios y guardar tamaño. ``True`` = no cerrar."""
+        if not self.confirm_discard():
+            return True
+        self.save_window_state()
+        return False
+
+    def save_window_state(self) -> None:
+        """Guarda el tamaño y si está maximizada, para la próxima vez."""
+        settings = self.app.settings
+        settings.window_maximized = self.is_maximized()
+        if not settings.window_maximized:
+            settings.window_width, settings.window_height = self.get_size()
+        self.app.save_settings()
+
+    def _on_key_press(self, _widget, event) -> bool:
+        # Escape cierra la búsqueda aunque el foco no esté en la caja de texto.
+        if event.keyval == Gdk.KEY_Escape and self.search_bar.get_search_mode():
+            self._close_search()
+            return True
+        return False
+
+    # ============================================================ utilidades
+
+    def _update_title(self) -> None:
+        """Actualiza el título de la ventana y el de la barra de herramientas."""
+        if self.is_welcome:
+            name = "Bienvenida"
+        else:
+            name = os.path.basename(self.path) if self.path else "Sin título"
+        modified = (not self.is_welcome) and self.editor.is_modified()
+        self.set_title(f"{'• ' if modified else ''}{name} — {APP_NAME}")
+        self.title_label.set_text(name)
+        self.title_label.set_tooltip_text(self.path or "")
+        self.modified_dot.set_visible(modified)
+
+    def _default_folder(self) -> str:
+        """Carpeta inicial de los diálogos: la del documento o la personal."""
+        if self.path:
+            return os.path.dirname(self.path)
+        return os.path.expanduser("~")
+
+    @staticmethod
+    def _add_markdown_filters(dialog: Gtk.FileChooserDialog) -> None:
+        md = Gtk.FileFilter()
+        md.set_name("Markdown (*.md, *.markdown)")
+        for pattern in ("*.md", "*.markdown", "*.mdown", "*.mkd", "*.MD"):
+            md.add_pattern(pattern)
+        md.add_mime_type("text/markdown")
+        dialog.add_filter(md)
+        text = Gtk.FileFilter()
+        text.set_name("Texto (*.txt)")
+        text.add_pattern("*.txt")
+        dialog.add_filter(text)
+        everything = Gtk.FileFilter()
+        everything.set_name("Todos los archivos")
+        everything.add_pattern("*")
+        dialog.add_filter(everything)
+
+    def _error_dialog(self, title: str, detail: str) -> None:
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text=title,
+        )
+        dialog.format_secondary_text(detail)
+        dialog.run()
+        dialog.destroy()
