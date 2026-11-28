@@ -216,3 +216,72 @@ def test_recent_tolerates_bad_file(tmp_path):
     store = tmp_path / "recent.json"
     store.write_text('{"no": "es una lista"}')
     assert RecentFiles(store).items == []
+
+
+# ------------------------------------------------------------------ carpetas
+
+
+def _tree_names(node):
+    """Árbol como tuplas (nombre, hijos) para comparar fácilmente."""
+    return [(c.name, _tree_names(c)) if c.is_dir else c.name for c in node.children]
+
+
+def test_scan_markdown_tree(tmp_path):
+    from gleemd.folders import scan_markdown_tree
+
+    (tmp_path / "notas" / "vacia").mkdir(parents=True)
+    (tmp_path / "notas" / "Zeta.md").write_text("z")
+    (tmp_path / "notas" / "alfa.markdown").write_text("a")
+    (tmp_path / "notas" / "foto.png").write_text("x")
+    (tmp_path / "notas" / "vacia" / "leeme.txt").write_text("x")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "oculto.md").write_text("x")
+    (tmp_path / "node_modules" / "pkg").mkdir(parents=True)
+    (tmp_path / "node_modules" / "pkg" / "README.md").write_text("x")
+    (tmp_path / "README.md").write_text("r")
+    (tmp_path / "b.MD").write_text("b")
+
+    root = scan_markdown_tree(str(tmp_path))
+    assert root.is_dir and root.path == str(tmp_path)
+    # Carpetas primero, luego archivos; sin carpetas vacías, ocultas ni node_modules.
+    assert _tree_names(root) == [("notas", ["alfa.markdown", "Zeta.md"]), "b.MD", "README.md"]
+
+
+def test_scan_markdown_tree_limits(tmp_path):
+    from gleemd.folders import scan_markdown_tree
+
+    for i in range(10):
+        (tmp_path / f"{i}.md").write_text("x")
+    deep = tmp_path / "a" / "b" / "c"
+    deep.mkdir(parents=True)
+    (deep / "hondo.md").write_text("x")
+
+    assert len(scan_markdown_tree(str(tmp_path), max_files=3).children) == 3
+    assert _tree_names(scan_markdown_tree(str(tmp_path)))[0] == ("a", [("b", [("c", ["hondo.md"])])])
+    shallow = scan_markdown_tree(str(tmp_path), max_depth=1)
+    assert all(not c.is_dir for c in shallow.children)  # "a" queda vacía y se poda
+    assert scan_markdown_tree(str(tmp_path / "no-existe")).children == []
+
+
+def test_folders_list_last_opened_first(tmp_path, monkeypatch):
+    from gleemd.recent import default_folders_path
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert default_folders_path() == tmp_path / "gleemd" / "folders.json"
+    folders = RecentFiles(default_folders_path(), max_items=10)
+    folders.add("/x/uno")
+    folders.add("/x/dos")
+    folders.add("/x/uno")
+    assert RecentFiles(default_folders_path()).items == ["/x/uno", "/x/dos"]
+
+
+def test_settings_session_fields(tmp_path):
+    path = tmp_path / "config.json"
+    s = Settings(last_file="/a/b.md", last_read_file="/a/b.md", collapsed_folders=["/a"])
+    s.save(path)
+    assert Settings.load(path) == s
+
+    path.write_text(json.dumps({"last_file": 3, "collapsed_folders": "no"}))
+    loaded = Settings.load(path)
+    assert loaded.last_file == "" and loaded.collapsed_folders == []
+    assert Settings().collapsed_folders is not Settings().collapsed_folders  # sin lista compartida

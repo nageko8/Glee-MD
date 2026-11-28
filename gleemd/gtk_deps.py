@@ -21,12 +21,13 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("GtkSource", "4")
 try:
     gi.require_version("WebKit2", "4.1")
 except ValueError:  # Distros antiguas (p. ej. Debian 11) solo traen la 4.0.
     gi.require_version("WebKit2", "4.0")
 
-from gi.repository import Gdk, Gio, GLib, GObject, Gtk, GtkSource, Pango, WebKit2  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, GObject, Gtk, GtkSource, Pango, WebKit2  # noqa: E402
 
-__all__ = ["Gdk", "Gio", "GLib", "GObject", "Gtk", "GtkSource", "Pango", "WebKit2"]
+__all__ = ["Gdk", "GdkPixbuf", "Gio", "GLib", "GObject", "Gtk", "GtkSource", "Pango", "WebKit2"]

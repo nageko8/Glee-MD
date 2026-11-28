@@ -451,6 +451,22 @@ def gtk_css(p: Palette) -> str:
 .pastel-sidebar .recent-dir {{ color: {p.muted}; font-size: smaller; }}
 .pastel-sidebar row.missing label {{ color: alpha({p.muted}, 0.6); text-decoration-line: line-through; }}
 .pastel-sidebar button {{ color: {p.text}; }}
+.pastel-sidebar .sidebar-section {{ padding: 2px 6px; }}
+.pastel-sidebar .sidebar-arrow {{ color: {p.muted}; }}
+.pastel-sidebar treeview.view {{ background-color: transparent; color: {p.text}; }}
+.pastel-sidebar treeview.view:hover {{ background-color: alpha({p.accent}, 0.55); }}
+.pastel-sidebar treeview.view:selected {{ background-color: {p.accent}; color: {p.text}; }}
+.pastel-sidebar treeview.view.expander {{ color: {p.muted}; }}
+.pastel-welcome {{ background-color: {p.bg}; color: {p.text}; }}
+.pastel-welcome .welcome-title {{ color: {p.heading}; font-size: 24pt; font-weight: bold; }}
+.pastel-welcome .welcome-muted {{ color: {p.muted}; }}
+.pastel-welcome .welcome-hint {{ font-size: smaller; }}
+.pastel-welcome button.welcome-card {{
+    background-image: none; background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.border}; border-radius: 12px; box-shadow: none;
+}}
+.pastel-welcome button.welcome-card:hover {{ background-color: alpha({p.accent}, 0.7); border-color: {p.accent}; }}
+.pastel-welcome button.welcome-card .welcome-card-title {{ font-weight: bold; }}
 textview.pastel-editor, textview.pastel-editor text {{ background-color: {p.bg}; color: {p.text}; }}
 textview.pastel-editor text selection {{ background-color: {p.accent}; color: {p.text}; }}
 textview.pastel-editor border.left, textview.pastel-editor gutter {{ background-color: {p.surface}; color: {p.muted}; }}

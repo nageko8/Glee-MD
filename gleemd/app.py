@@ -28,7 +28,8 @@ import os
 
 from . import APP_ID, APP_NAME, APP_SLUG, __version__, legacy, themes
 from .gtk_deps import Gdk, Gio, GLib, Gtk
-from .recent import RecentFiles
+from .folders import Node, scan_markdown_tree
+from .recent import RecentFiles, default_folders_path
 from .settings import Settings
 from .system_theme import SystemTheme
 from .themes_dialog import ThemesDialog
@@ -38,6 +39,7 @@ from .window import MainWindow
 ACCELERATORS = {
     "win.new": ["<Control>n"],
     "win.open": ["<Control>o"],
+    "win.open-folder": ["<Control><Shift>o"],
     "win.save": ["<Control>s"],
     "win.save-as": ["<Control><Shift>s"],
     "win.close-doc": ["<Control>w"],
@@ -67,6 +69,7 @@ def build_menu_model() -> Gio.Menu:
     section = Gio.Menu()
     section.append("_Nuevo", "win.new")
     section.append("_Abrir…", "win.open")
+    section.append("Abrir _carpeta…", "win.open-folder")
     file_menu.append_section(None, section)
     section = Gio.Menu()
     section.append("_Guardar", "win.save")
@@ -93,7 +96,7 @@ def build_menu_model() -> Gio.Menu:
 
     view_menu = Gio.Menu()
     section = Gio.Menu()
-    section.append("_Panel de recientes", "win.sidebar")
+    section.append("_Panel lateral", "win.sidebar")
     section.append("Modo _oscuro", "app.dark")
     view_menu.append_section(None, section)
     section = Gio.Menu()
@@ -123,6 +126,10 @@ class GleeApp(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.settings: Settings | None = None
         self.recent: RecentFiles | None = None
+        #: Carpetas importadas en el panel lateral (la última abierta, primera).
+        self.folders: RecentFiles | None = None
+        #: Árboles de Markdown ya escaneados, por carpeta (ver rescan_folders).
+        self._trees: dict[str, Node] = {}
         self.menu_model: Gio.Menu | None = None
         self.css_provider: Gtk.CssProvider | None = None
         self.system_theme: SystemTheme | None = None
@@ -146,6 +153,8 @@ class GleeApp(Gtk.Application):
         legacy.migrate()  # Trae tema y recientes de "Pastel MD" (0.1.0) si hace falta.
         self.settings = Settings.load()
         self.recent = RecentFiles()
+        self.folders = RecentFiles(default_folders_path(), max_items=10)
+        self._scan_all()
         self.menu_model = build_menu_model()
 
         # Icono: el instalado (tema de iconos) o el del repo si se ejecuta sin instalar.
@@ -175,18 +184,32 @@ class GleeApp(Gtk.Application):
 
     def do_activate(self) -> None:
         """Arranque sin archivos (o clic en el lanzador con la app ya abierta)."""
-        window = self.get_active_window() or self.new_window()
+        window = self.get_active_window()
+        if window is None:
+            window = self.new_window()
+            # Reabrir el último archivo, salvo que la sesión acabara en la
+            # bienvenida (Ctrl+W) o el archivo ya no exista.
+            last = self.settings.last_file
+            if last and os.path.isfile(last):
+                window.open_file(last)
         window.present()
 
     def do_open(self, files, _n_files, _hint) -> None:
-        """Arranque con archivos: ``gleemd a.md b.md`` o "Abrir con" del sistema.
+        """Arranque con archivos o carpetas: ``glee a.md docs/`` o "Abrir con".
 
-        Cada archivo se abre en una ventana vacía (página de bienvenida) si
-        hay una; si no, en una ventana nueva.
+        * Una carpeta se añade al panel lateral (arriba del todo).
+        * Cada archivo se abre en una ventana vacía (bienvenida) si hay una;
+          si no, en una ventana nueva.
         """
         for gfile in files:
             path = gfile.get_path()
             if not path:
+                continue
+            if os.path.isdir(path):
+                self.add_folder(path)
+                window = self.get_active_window() or self.new_window()
+                window.show_sidebar()
+                window.present()
                 continue
             window = next(
                 (w for w in self.get_windows() if isinstance(w, MainWindow) and w.is_welcome),
@@ -294,6 +317,37 @@ class GleeApp(Gtk.Application):
         self.save_settings()
 
     # ------------------------------------------------------------ utilidades
+
+    # --------------------------------------------------------------- carpetas
+
+    def add_folder(self, path: str) -> None:
+        """Añade ``path`` al panel lateral (o lo sube arriba si ya estaba) y lo despliega."""
+        path = os.path.abspath(path)
+        self.folders.add(path)
+        self.settings.collapsed_folders = [p for p in self.settings.collapsed_folders if p != path]
+        self.save_settings()
+        self._trees[path] = scan_markdown_tree(path)
+        self.notify_recent_changed()
+
+    def remove_folder(self, path: str) -> None:
+        """Quita ``path`` del panel lateral (no borra nada del disco)."""
+        self.folders.remove(path)
+        self._trees.pop(path, None)
+        self.settings.collapsed_folders = [p for p in self.settings.collapsed_folders if p != path]
+        self.save_settings()
+        self.notify_recent_changed()
+
+    def rescan_folders(self) -> None:
+        """Vuelve a leer todas las carpetas del disco (botón ↻ del panel)."""
+        self._scan_all()
+        self.notify_recent_changed()
+
+    def folder_trees(self) -> list[Node]:
+        """Árboles de las carpetas que siguen existiendo, en el orden del panel."""
+        return [self._trees[p] for p in self.folders.items if p in self._trees]
+
+    def _scan_all(self) -> None:
+        self._trees = {p: scan_markdown_tree(p) for p in self.folders.items if os.path.isdir(p)}
 
     def notify_recent_changed(self) -> None:
         """La lista de recientes cambió: actualizar el panel de todas las ventanas."""
