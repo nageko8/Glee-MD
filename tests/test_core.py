@@ -1,4 +1,4 @@
-"""Pruebas de la lógica sin interfaz: temas, renderizado, configuración y recientes.
+"""Pruebas de la lógica sin interfaz: temas, paletas, renderizado, configuración, recientes y carpetas.
 
 Ejecutar desde la raíz del repo:  python3 -m pytest tests/
 """
@@ -22,7 +22,7 @@ def lightness(hex_color: str) -> float:
 # --------------------------------------------------------------------- temas
 
 ALL_FIXED = themes.NORMAL_THEMES + themes.PASTEL_THEMES
-RANDOM_MAKERS = [themes.random_normal, themes.random_pastel, themes.random_palette]
+RANDOM_MAKERS = [themes.random_normal, themes.random_palette]
 
 
 def assert_readable(p: themes.Palette) -> None:
@@ -77,7 +77,6 @@ def test_random_themes_are_deterministic_per_seed():
         assert make(42) == make(42)
         assert make(42).palette(True) == make(42).palette(True)
     assert themes.random_normal(1).family == themes.FAMILY_NORMAL
-    assert themes.random_pastel(1).family == themes.FAMILY_PASTEL
     assert themes.random_palette(1).family == themes.FAMILY_RANDOM
 
 
@@ -102,7 +101,7 @@ def test_random_normal_hues_vary():
 
 
 def test_theme_ids_are_unique():
-    ids = [t.id for t in ALL_FIXED] + [themes.RANDOM_NORMAL_ID, themes.RANDOM_PASTEL_ID, themes.RANDOM_PALETTE_ID]
+    ids = [t.id for t in ALL_FIXED] + [themes.RANDOM_NORMAL_ID, themes.RANDOM_PALETTE_ID]
     assert len(ids) == len(set(ids))
     assert themes.find_theme("menta") is not None
     assert themes.find_theme("no-existe") is None
@@ -170,7 +169,7 @@ def test_settings_tolerates_bad_files(tmp_path):
     path.write_text(json.dumps({"sidebar_visible": "sí", "sidebar_width": True, "theme": "menta", "dark": True}))
     s = Settings.load(path)
     assert s.sidebar_visible is True  # tipo incorrecto → valor por defecto
-    assert not hasattr(s, "dark") and not hasattr(s, "theme")  # claves antiguas: se ignoran
+    assert not hasattr(s, "dark") and s.theme == {}  # claves antiguas (theme era texto): se ignoran
     assert s.sidebar_width == 240  # bool no cuenta como int
 
 
@@ -285,3 +284,106 @@ def test_settings_session_fields(tmp_path):
     loaded = Settings.load(path)
     assert loaded.last_file == "" and loaded.collapsed_folders == []
     assert Settings().collapsed_folders is not Settings().collapsed_folders  # sin lista compartida
+
+
+# ------------------------------------------------------- paletas del usuario
+
+
+def test_no_random_pastel_theme():
+    assert not hasattr(themes, "random_pastel")
+    assert all(t.family == themes.FAMILY_PASTEL for t in themes.PASTEL_THEMES)
+
+
+@pytest.mark.parametrize(
+    "theme",
+    [themes.find_theme("menta"), themes.random_normal(7), themes.random_palette(9)],
+    ids=["pack", "color-aleatorio", "paleta-aleatoria"],
+)
+def test_theme_dict_roundtrip(theme):
+    data = json.loads(json.dumps(themes.theme_to_dict(theme)))
+    restored = themes.theme_from_dict(data)
+    assert restored is not None
+    for dark in (False, True):
+        assert restored.palette(dark) == theme.palette(dark)
+
+
+def test_custom_theme_roundtrip_and_edit():
+    random_theme = themes.random_palette(3)
+    custom = themes.to_custom(random_theme, "Mi paleta")
+    assert custom.is_custom and custom.name == "Mi paleta"
+    assert custom.palette(False) == random_theme.palette(False)  # mismos colores
+    assert custom.palette(True).dark and not custom.palette(False).dark
+
+    edited = themes.with_color(custom, True, "bg", "#123ABC")
+    assert edited.palette(True).bg == "#123abc"
+    assert edited.palette(False) == custom.palette(False)  # la otra variante no cambia
+
+    restored = themes.theme_from_dict(json.loads(json.dumps(themes.theme_to_dict(edited))))
+    assert restored == edited
+
+
+def test_theme_from_dict_rejects_bad_data():
+    assert themes.theme_from_dict(None) is None
+    assert themes.theme_from_dict({}) is None
+    assert themes.theme_from_dict({"name": "x", "family": "otra"}) is None
+    colors = themes.palette_to_dict(themes.find_theme("azul").palette(False))
+    assert themes.theme_from_dict({"name": "x", "light": dict(colors, bg="rojo")}) is None
+    only_light = themes.theme_from_dict({"name": "x", "light": colors})
+    assert only_light.palette(True).bg == colors["bg"] and only_light.palette(True).dark
+
+
+def test_palette_store(tmp_path):
+    from gleemd.palettes import PaletteStore, read_palette_file, slugify
+
+    assert slugify("Melocotón Ácido!") == "melocoton-acido"
+    assert slugify("???") == "paleta"
+
+    store = PaletteStore(tmp_path / "palettes")
+    assert store.load_all() == []
+
+    first = store.save(themes.to_custom(themes.random_palette(1), "Mi paleta"))
+    second = store.save(themes.to_custom(themes.random_palette(2), "Mi paleta"))  # mismo nombre
+    assert first.id == "custom:mi-paleta" and second.id == "custom:mi-paleta-2"
+    assert {t.id: t.palette(False) for t in store.load_all()} == {
+        first.id: first.palette(False),
+        second.id: second.palette(False),
+    }
+
+    # Guardar una paleta ya guardada la sobrescribe (aunque cambie el nombre).
+    renamed = store.save(themes.with_color(themes.to_custom(first, "Otra"), False, "text", "#000000"))
+    assert renamed.id == first.id and renamed.name == "Otra"
+    assert len(store.load_all()) == 2
+
+    exported = tmp_path / "fuera.json"
+    store.export(renamed, exported)
+    assert json.loads(exported.read_text())["format"] == "gleemd-palette"
+    imported = store.import_file(exported)
+    assert imported.id == "custom:otra" and read_palette_file(exported).palette(True) == renamed.palette(True)
+
+    store.delete(second)
+    assert {t.id for t in store.load_all()} == {"custom:mi-paleta", "custom:otra"}
+
+
+def test_palette_store_tolerates_bad_files(tmp_path):
+    from gleemd.palettes import PaletteStore
+
+    folder = tmp_path / "palettes"
+    folder.mkdir()
+    (folder / "rota.json").write_text("{ no es json")
+    (folder / "lista.json").write_text("[1, 2]")
+    colors = themes.palette_to_dict(themes.find_theme("menta").palette(True))
+    (folder / "solo-oscura.json").write_text(json.dumps({"dark": colors}))  # sin nombre ni "light"
+    store = PaletteStore(folder)
+    loaded = store.load_all()
+    assert [t.name for t in loaded] == ["solo-oscura"]
+
+    with pytest.raises(ValueError):
+        store.import_file(folder / "rota.json")
+
+
+def test_settings_remembers_theme(tmp_path):
+    path = tmp_path / "config.json"
+    custom = themes.to_custom(themes.random_palette(5), "Guardada")
+    Settings(theme=themes.theme_to_dict(custom)).save(path)
+    restored = themes.theme_from_dict(Settings.load(path).theme)
+    assert restored.palette(False) == custom.palette(False)

@@ -2,16 +2,25 @@
 
 Familias de temas
 -----------------
-Un :class:`Theme` pertenece a una de tres familias (``Theme.family``):
+Un :class:`Theme` pertenece a una de cuatro familias (``Theme.family``):
 
 * ``"normal"``: **colores comunes**, con saturación media-alta (azul, verde,
-  rojo...). Están en :data:`NORMAL_THEMES`. La app arranca cada vez con un
-  color normal **aleatorio** (:func:`random_normal`).
+  rojo...). Están en :data:`NORMAL_THEMES`. La primera vez que se abre la
+  app usa un color normal **aleatorio** (:func:`random_normal`).
 * ``"pastel"``: colores suaves, muy claros en modo claro. Están en
-  :data:`PASTEL_THEMES`, más el "Pastel aleatorio" (:func:`random_pastel`).
+  :data:`PASTEL_THEMES`.
 * ``"random"``: **paleta aleatoria**, en la que *cada* color (fondo, texto,
   títulos, enlaces, acento) tiene su propio tono al azar. Es lo que genera
   el botón "Aleatorizar" del diálogo de temas (:func:`random_palette`).
+* ``"custom"``: **paleta del usuario**, con los colores concretos de sus dos
+  variantes (``Theme.custom_light`` y ``Theme.custom_dark``). Sale de editar
+  o guardar cualquier tema y se guarda en JSON (ver :mod:`gleemd.palettes`).
+
+Guardar temas
+-------------
+:func:`theme_to_dict` y :func:`theme_from_dict` convierten un tema en un
+diccionario JSON y al revés. Se usan para recordar el último tema aplicado
+(``config.json``) y para los archivos de paleta del usuario.
 
 Cómo se calculan los colores
 ----------------------------
@@ -43,17 +52,22 @@ from __future__ import annotations
 
 import colorsys
 import random
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, replace
 
 #: Familias de temas (ver docstring del módulo).
 FAMILY_NORMAL = "normal"
 FAMILY_PASTEL = "pastel"
 FAMILY_RANDOM = "random"
+FAMILY_CUSTOM = "custom"
+FAMILIES = (FAMILY_NORMAL, FAMILY_PASTEL, FAMILY_RANDOM, FAMILY_CUSTOM)
 
 #: Ids de los temas aleatorios.
 RANDOM_NORMAL_ID = "color-aleatorio"
-RANDOM_PASTEL_ID = "pastel-aleatorio"
 RANDOM_PALETTE_ID = "paleta-aleatoria"
+
+#: Prefijo del id de las paletas del usuario ("custom:<nombre-de-archivo>").
+CUSTOM_PREFIX = "custom:"
 
 
 @dataclass(frozen=True)
@@ -85,6 +99,25 @@ class Palette:
     dark: bool
 
 
+#: Colores de una Palette (todos menos ``dark``), en el orden del editor.
+COLOR_ROLES = ("bg", "surface", "text", "muted", "accent", "heading", "link", "code_bg", "border")
+
+#: Nombre visible de cada color en el editor de paletas.
+COLOR_LABELS = {
+    "bg": "Fondo",
+    "surface": "Panel y superficies",
+    "text": "Texto",
+    "muted": "Texto secundario",
+    "accent": "Acento y selección",
+    "heading": "Títulos",
+    "link": "Enlaces",
+    "code_bg": "Fondo del código",
+    "border": "Bordes",
+}
+
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
 @dataclass(frozen=True)
 class Theme:
     """Tema con nombre, del que salen una variante clara y otra oscura.
@@ -92,11 +125,13 @@ class Theme:
     Atributos:
         id: identificador único (sin espacios).
         name: nombre visible en el diálogo de temas.
-        family: ``"normal"``, ``"pastel"`` o ``"random"``.
+        family: ``"normal"``, ``"pastel"``, ``"random"`` o ``"custom"``.
         hue: tono base 0-360 (familias normal y pastel).
         saturation: multiplicador de saturación (solo normal; 1 = normal,
             valores bajos dan temas casi grises).
-        seed: semilla de los colores (solo familia random).
+        seed: semilla de los colores (familia random).
+        custom_light, custom_dark: colores fijos de cada variante (solo
+            familia custom).
     """
 
     id: str
@@ -105,14 +140,23 @@ class Theme:
     hue: float = 0.0
     saturation: float = 1.0
     seed: int = 0
+    custom_light: Palette | None = None
+    custom_dark: Palette | None = None
 
     def palette(self, dark: bool) -> Palette:
         """Devuelve la paleta clara u oscura de este tema."""
+        if self.family == FAMILY_CUSTOM and self.custom_light and self.custom_dark:
+            return self.custom_dark if dark else self.custom_light
         if self.family == FAMILY_PASTEL:
             return palette_pastel(self.hue, dark)
         if self.family == FAMILY_RANDOM:
             return palette_random(self.seed, dark)
         return palette_normal(self.hue, dark, self.saturation)
+
+    @property
+    def is_custom(self) -> bool:
+        """``True`` si es una paleta del usuario."""
+        return self.family == FAMILY_CUSTOM
 
 #: Pack de **colores comunes**, en el orden del diálogo de temas.
 #: Para añadir uno: id único, nombre, familia "normal", tono y, si quieres un
@@ -337,12 +381,6 @@ def random_normal(seed: int | None = None) -> Theme:
     return Theme(RANDOM_NORMAL_ID, "Color aleatorio", FAMILY_NORMAL, random_hue(seed), seed=seed)
 
 
-def random_pastel(seed: int | None = None) -> Theme:
-    """Tema pastel con tono al azar."""
-    seed = new_seed() if seed is None else seed
-    return Theme(RANDOM_PASTEL_ID, "Pastel aleatorio", FAMILY_PASTEL, random_hue(seed), seed=seed)
-
-
 def random_palette(seed: int | None = None) -> Theme:
     """Paleta aleatoria con colores al azar (botón "Aleatorizar")."""
     seed = new_seed() if seed is None else seed
@@ -352,6 +390,97 @@ def random_palette(seed: int | None = None) -> Theme:
 def find_theme(theme_id: str) -> Theme | None:
     """Tema de los packs con ese id, o ``None`` si no existe."""
     return next((t for t in THEMES if t.id == theme_id), None)
+
+
+# ---------------------------------------------------------------------------
+# Paletas del usuario y conversión a JSON
+# ---------------------------------------------------------------------------
+
+
+def custom_theme(name: str, light: Palette, dark: Palette, theme_id: str = "") -> Theme:
+    """Paleta del usuario con colores fijos. ``theme_id`` lo pone :mod:`gleemd.palettes`."""
+    light = replace(light, dark=False)
+    dark = replace(dark, dark=True)
+    return Theme(theme_id or CUSTOM_PREFIX, name, FAMILY_CUSTOM, custom_light=light, custom_dark=dark)
+
+
+def to_custom(theme: Theme, name: str | None = None) -> Theme:
+    """Copia cualquier tema como paleta del usuario (con sus dos variantes)."""
+    if theme.is_custom:
+        return replace(theme, name=name or theme.name)
+    return custom_theme(name or theme.name, theme.palette(False), theme.palette(True))
+
+
+def with_color(theme: Theme, dark: bool, role: str, color: str) -> Theme:
+    """Paleta del usuario igual a ``theme`` pero con un color cambiado."""
+    custom = to_custom(theme)
+    if dark:
+        return replace(custom, custom_dark=replace(custom.custom_dark, **{role: color.lower()}))
+    return replace(custom, custom_light=replace(custom.custom_light, **{role: color.lower()}))
+
+
+def palette_to_dict(p: Palette) -> dict:
+    """Colores de una variante como diccionario ``{rol: "#rrggbb"}``."""
+    return {role: getattr(p, role) for role in COLOR_ROLES}
+
+
+def palette_from_dict(data, dark: bool) -> Palette | None:
+    """Variante a partir de ``{rol: "#rrggbb"}``. ``None`` si falta o sobra algo inválido."""
+    if not isinstance(data, dict):
+        return None
+    colors = {}
+    for role in COLOR_ROLES:
+        value = data.get(role)
+        if not isinstance(value, str) or not _HEX_RE.match(value):
+            return None
+        colors[role] = value.lower()
+    return Palette(dark=dark, **colors)
+
+
+def theme_to_dict(theme: Theme) -> dict:
+    """Tema como diccionario apto para JSON (ver :func:`theme_from_dict`)."""
+    data = {"id": theme.id, "name": theme.name, "family": theme.family}
+    if theme.is_custom:
+        data["light"] = palette_to_dict(theme.custom_light)
+        data["dark"] = palette_to_dict(theme.custom_dark)
+    else:
+        data.update(hue=theme.hue, saturation=theme.saturation, seed=theme.seed)
+    return data
+
+
+def theme_from_dict(data) -> Theme | None:
+    """Tema a partir de :func:`theme_to_dict`. ``None`` si los datos no valen.
+
+    Los temas de los packs se toman de :data:`THEMES` por su id, así un
+    retoque de colores en el código llega también al tema guardado. Si una
+    paleta del usuario trae solo una variante, se usa para las dos.
+    """
+    if not isinstance(data, dict):
+        return None
+    family = data.get("family", FAMILY_CUSTOM if ("light" in data or "dark" in data) else None)
+    name = data.get("name")
+    theme_id = data.get("id") if isinstance(data.get("id"), str) else ""
+    if family not in FAMILIES or not isinstance(name, str) or not name.strip():
+        return None
+    if family == FAMILY_CUSTOM:
+        light = palette_from_dict(data.get("light"), False)
+        dark = palette_from_dict(data.get("dark"), True)
+        if light is None and dark is None:
+            return None
+        light = light or replace(dark, dark=False)
+        dark = dark or replace(light, dark=True)
+        return custom_theme(name.strip(), light, dark, theme_id)
+    fixed = find_theme(theme_id)
+    if fixed is not None:
+        return fixed
+    try:
+        hue = float(data.get("hue", 0.0))
+        saturation = float(data.get("saturation", 1.0))
+        seed = int(data.get("seed", 0))
+    except (TypeError, ValueError):
+        return None
+    return Theme(theme_id or family, name.strip(), family, hue % 360, min(max(saturation, 0.0), 1.0), seed)
+
 
 
 # ---------------------------------------------------------------------------

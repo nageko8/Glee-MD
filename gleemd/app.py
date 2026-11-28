@@ -12,7 +12,8 @@ Qué vive en la aplicación (compartido por todas las ventanas):
 
 * ``settings``: :class:`gleemd.settings.Settings`.
 * ``recent``: :class:`gleemd.recent.RecentFiles`.
-* El tema (``self.theme``) y el modo oscuro (``self.dark``): acciones
+* ``palettes``: :class:`gleemd.palettes.PaletteStore` («Mis paletas», un JSON por paleta).
+* El tema (``self.theme``, se recuerda en ``settings.theme``) y el modo oscuro (``self.dark``): acciones
   ``app.themes`` (abre :class:`gleemd.themes_dialog.ThemesDialog`) y ``app.dark``, y
   el ``Gtk.CssProvider`` que colorea la interfaz.
 * ``menu_model``: el modelo del menú Archivo/Editar/Ver/Ayuda. Cada ventana
@@ -29,6 +30,7 @@ import os
 from . import APP_ID, APP_NAME, APP_SLUG, __version__, legacy, themes
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .folders import Node, scan_markdown_tree
+from .palettes import PaletteStore
 from .recent import RecentFiles, default_folders_path
 from .settings import Settings
 from .system_theme import SystemTheme
@@ -137,12 +139,11 @@ class GleeApp(Gtk.Application):
         self.dark = False
         #: Lo que dice el sistema ahora mismo (se actualiza al cambiar).
         self._system_dark = False
-        #: Tema activo. Cada arranque empieza con un color normal al azar; lo
-        #: que se elija en Ver → Temas… dura hasta cerrar la app.
+        #: Tema activo. En do_startup se carga el último aplicado
+        #: (settings.theme); la primera vez es un color normal al azar.
         self.theme: themes.Theme = themes.random_normal()
-        #: Semilla del "Pastel aleatorio" del diálogo (fija durante la sesión
-        #: para que la tarjeta no cambie cada vez que se abre el diálogo).
-        self.pastel_seed = themes.new_seed()
+        #: Paletas del usuario (Ver → Temas… → Mis paletas).
+        self.palettes: PaletteStore | None = None
 
     # ------------------------------------------------------------ ciclo de vida
 
@@ -152,6 +153,10 @@ class GleeApp(Gtk.Application):
         GLib.set_application_name(APP_NAME)
         legacy.migrate()  # Trae tema y recientes de "Pastel MD" (0.1.0) si hace falta.
         self.settings = Settings.load()
+        self.palettes = PaletteStore()
+        saved_theme = themes.theme_from_dict(self.settings.theme)
+        if saved_theme is not None:
+            self.theme = saved_theme
         self.recent = RecentFiles()
         self.folders = RecentFiles(default_folders_path(), max_items=10)
         self._scan_all()
@@ -247,12 +252,15 @@ class GleeApp(Gtk.Application):
 
     def _on_themes(self, *_args) -> None:
         """Ver → Temas…: abre el diálogo y aplica el tema solo si se pulsa Aplicar."""
-        dialog = ThemesDialog(self.get_active_window(), self.theme, self.dark, self.pastel_seed)
+        dialog = ThemesDialog(self.get_active_window(), self.theme, self.dark, self.palettes)
         response = dialog.run()
         chosen = dialog.selected
         dialog.destroy()
         if response == Gtk.ResponseType.APPLY and chosen is not None:
             self.theme = chosen
+            # Se recuerda entero (también los colores de una paleta propia),
+            # así sigue igual al reabrir aunque se borre su archivo.
+            self.settings.theme = themes.theme_to_dict(chosen)
             self.apply_theme()
 
     def _on_dark_changed(self, action, value) -> None:

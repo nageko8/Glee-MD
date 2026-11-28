@@ -110,19 +110,38 @@ no salta al principio con cada tecla.
 Ver → Temas… ─▶ app.themes ─▶ ThemesDialog (themes_dialog.py)
                                  ├─ clic en tarjeta ─▶ solo cambia la vista previa del diálogo
                                  ├─ Aleatorizar    ─▶ themes.random_palette() en la tarjeta "Aleatoria"
+                                 ├─ Editar… / Guardar… ─▶ PaletteEditor ─▶ PaletteStore.save() (Mis paletas)
                                  └─ Aplicar ─▶ GleeApp.theme = dialog.selected ─┐
+                                       settings.theme = theme_to_dict(tema)     │
 Ver → Modo oscuro ─▶ app.dark (estado "b") ─▶ GleeApp.dark ──────────────────────┼─▶ GleeApp.apply_theme()
                                                                                 │     ├─ gtk-application-prefer-dark-theme
                                                                                 │     ├─ css_provider ← themes.gtk_css(paleta)
                                                                                 │     └─ cada ventana: apply_theme()
                                                                                 │           ├─ editor.set_dark()
                                                                                 │           └─ render()  (CSS de la vista)
-Arranque ─▶ GleeApp.theme = themes.random_normal()  (color normal al azar) ─────┘
+Arranque ─▶ GleeApp.theme = theme_from_dict(settings.theme) o random_normal() ──┘
 ```
 
-La paleta activa es siempre `GleeApp.theme.palette(GleeApp.dark)`. Ni el tema
-ni el modo oscuro se guardan en `config.json`: cada arranque empieza con un
-color al azar y en el modo del sistema.
+La paleta activa es siempre `GleeApp.theme.palette(GleeApp.dark)`. El último
+tema aplicado se guarda en `config.json` (clave `theme`, con `themes.theme_to_dict`;
+en una paleta propia van también sus colores, así sobrevive aunque se borre su
+archivo). La primera vez se usa un color normal al azar. El modo oscuro no se
+guarda: se toma del sistema.
+
+### Paletas del usuario («Mis paletas»)
+
+- Un tema de familia `custom` lleva sus colores concretos en `Theme.custom_light`
+  y `Theme.custom_dark`. `themes.to_custom(tema)` convierte cualquier tema en uno
+  así, y `themes.with_color(tema, oscuro, rol, color)` cambia un color.
+- `palettes.PaletteStore` guarda **un archivo JSON por paleta** en
+  `~/.config/gleemd/palettes/` (formato en el docstring de `palettes.py`). El id
+  es `custom:<nombre del archivo>`: guardar una paleta ya guardada sobrescribe su
+  archivo; cualquier otro tema crea uno nuevo (`mi-paleta.json`, `mi-paleta-2.json`...).
+- Importar copia un `.json` a esa carpeta (valida colores `#rrggbb`; si trae una
+  sola variante, sirve para las dos). Exportar escribe cualquier tema como paleta.
+- `PaletteEditor` (`palette_editor.py`) edita las dos variantes por separado,
+  con vista previa en directo y aviso si algún texto queda con poco contraste
+  (avisa, no impide guardar).
 
 **Modo oscuro al arrancar:** `GleeApp.dark` no se guarda en la configuración.
 Al arrancar se toma de `SystemTheme.is_dark()` (`system_theme.py`), que mira
@@ -161,8 +180,10 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`), `DEBOUNCE_MS` |
 | `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señal `open-file`) |
 | `renderer.py` | Markdown → HTML | `EXTENSIONS`, `render()` |
-| `themes.py`   | Paletas, packs, aleatorios, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `readable()`, `gtk_css()` |
-| `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch`, `SAMPLE_MD` |
+| `themes.py`   | Paletas, packs, aleatorios, paletas propias, JSON, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `to_custom()`, `theme_to/from_dict()`, `readable()`, `gtk_css()` |
+| `palettes.py` | Mis paletas: un JSON por paleta | `PaletteStore` (`load_all`, `save`, `delete`, `import_file`, `export`) |
+| `palette_editor.py` | Editor de colores de una paleta | `PaletteEditor`, `SAMPLE_MD`, `contrast_warnings()` |
+| `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch` |
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` y `folders.json` | `RecentFiles`, `default_folders_path()` |
 | `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
@@ -189,7 +210,7 @@ hasta el contraste mínimo, y los tests lo comprueban en claro y en oscuro. Para
 
 - Colores (luminosidad, saturación): `palette_normal()`, `palette_pastel()` y
   `palette_random()` en `themes.py`. Contraste mínimo: `MIN_CONTRAST_*`.
-- Texto de la vista previa del diálogo de temas: `SAMPLE_MD` en `themes_dialog.py`.
+- Texto de la vista previa del diálogo de temas: `SAMPLE_MD` en `palette_editor.py`.
 - Tipografía, márgenes y ancho de lectura del documento: `preview_css()`.
 - Colores del panel y el editor: `gtk_css()`. Usa selectores con
   clases `pastel-*`; para depurar, lanza la app con
@@ -249,7 +270,7 @@ se guarda sola. Accede a ella con `self.app.settings.campo` y llama a
 python3 -m pytest tests/
 ```
 
-Cubren `themes`, `renderer`, `settings`, `recent` y `folders`. La interfaz se prueba a
+Cubren `themes`, `renderer`, `settings`, `recent`, `folders` y `palettes`. La interfaz se prueba a
 mano. Lista de comprobación rápida:
 
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
@@ -261,6 +282,7 @@ mano. Lista de comprobación rápida:
 8. Abrir carpeta… (`Ctrl+Shift+O`): aparece en el panel bajo Recientes; un clic pliega/despliega carpetas y abre archivos. Abre otra: queda arriba. Clic derecho → Quitar del panel.
 9. Cierra la app con un archivo abierto y reábrela: vuelve ese archivo. `Ctrl+W`, cierra y reabre: bienvenida con «Continuar con…».
 10. `./run.sh docs/` con la app ya abierta: la carpeta llega a la misma ventana.
+11. Temas: Aleatorizar → Guardar… → cierra y reabre la app: sigue el mismo tema y aparece en Mis paletas. Editar… cambia colores (prueba Claro y Oscuro). Exportar, Eliminar e Importar el `.json` exportado.
 
 ## Empaquetado
 
