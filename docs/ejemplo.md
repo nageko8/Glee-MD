@@ -17,8 +17,8 @@ Párrafo con *cursiva*, **negrita**, `código en línea` y un
 
 1. Primero
 2. Segundo
-   - Anidado
-   - Otro más
+    - Anidado
+    - Otro más
 3. Tercero
 
 ## Tabla

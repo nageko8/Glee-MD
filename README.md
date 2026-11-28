@@ -54,13 +54,39 @@ del sistema.
 - Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana
   y el panel, y los enlaces a otros `.md` se abren dentro de la app.
 
+## Capturas
+
+**Pantalla de bienvenida** la primera vez: crear un `.md`, abrir una carpeta o abrir un archivo (tema Azul):
+
+![Pantalla de bienvenida](docs/screenshots/bienvenida.png)
+
+**Modo lectura** con el panel lateral: recientes arriba y, debajo, el árbol de carpetas con tus notas (tema Azul):
+
+![Modo lectura con recientes y carpetas](docs/screenshots/lectura.png)
+
+**Modo edición** (`Ctrl+E`): editor con resaltado a la izquierda y vista previa en directo a la derecha (tema Lavanda):
+
+![Modo edición con vista previa](docs/screenshots/edicion.png)
+
+**Ventana de temas** (**Ver → Temas…**, `Ctrl+T`): colores, pasteles, paleta aleatoria y **Mis paletas**, con vista previa del tema elegido:
+
+![Diálogo de temas con Mis paletas](docs/screenshots/temas.png)
+
+**Editar paleta** (botón **✏ Editar…** del diálogo de temas): cambia cada color de la variante clara u oscura, con aviso de contraste y vista previa:
+
+![Editor de paletas](docs/screenshots/editor-paleta.png)
+
+**Modo oscuro** (`Ctrl+Shift+D`) con «Otoño», una paleta propia guardada en Mis paletas:
+
+![Modo oscuro](docs/screenshots/oscuro.png)
+
 ## Instalación
 
 ### Opción 1: paquete .deb (recomendado)
 
 ```sh
-git clone https://github.com/nageko8/scaling-octo-broccoli.git
-cd scaling-octo-broccoli
+git clone https://github.com/nageko8/Glee-MD.git
+cd Glee-MD
 packaging/build-deb.sh
 sudo apt install ./dist/gleemd_0.5.0_all.deb
 ```
@@ -85,7 +111,7 @@ Para desinstalarlo: `sudo apt remove gleemd`.
 ### Opción 2: ejecutar desde el código, sin instalar
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
                  gir1.2-gtksource-4 python3-markdown python3-pygments
 ./run.sh                      # o: ./run.sh docs/ejemplo.md
 ```
@@ -165,4 +191,9 @@ docs/           arquitectura y documento de ejemplo
 
 ## Licencia
 
-MIT.
+Glee MD es software libre: puedes redistribuirlo y modificarlo bajo los
+términos de la **GNU General Public License versión 3** o (a tu elección)
+cualquier versión posterior, publicada por la Free Software Foundation.
+Se distribuye sin ninguna garantía. Texto completo en [LICENSE](LICENSE).
+
+Las versiones 0.1.0 a 0.5.0 se publicaron con licencia MIT.

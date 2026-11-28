@@ -13,7 +13,7 @@ Versiones:
   de lectura.
 * **GtkSourceView 4**: editor de texto con resaltado de sintaxis.
 
-Paquetes Debian/Ubuntu: ``python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1
+Paquetes Debian/Ubuntu: ``python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1
 gir1.2-gtksource-4``.
 """
 

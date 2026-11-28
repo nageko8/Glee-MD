@@ -167,7 +167,10 @@ class GleeApp(Gtk.Application):
         if Gtk.IconTheme.get_default().has_icon(APP_SLUG):
             Gtk.Window.set_default_icon_name(APP_SLUG)
         elif icon_file:
-            Gtk.Window.set_default_icon_from_file(icon_file)
+            try:
+                Gtk.Window.set_default_icon_from_file(icon_file)
+            except GLib.Error:
+                pass  # Sin cargador SVG de gdk-pixbuf (librsvg2-common): se va sin icono.
 
         # CSS del tema para toda la pantalla. Prioridad APPLICATION: por encima
         # del tema GTK del sistema, pero solo afecta a nuestras clases pastel-*.
@@ -296,7 +299,7 @@ class GleeApp(Gtk.Application):
         dialog.set_version(__version__)
         dialog.set_comments("Lector y editor de Markdown con temas de colores.")
         dialog.set_logo_icon_name(APP_SLUG)
-        dialog.set_license_type(Gtk.License.MIT_X11)
+        dialog.set_license_type(Gtk.License.GPL_3_0)
         dialog.run()
         dialog.destroy()
 
