@@ -67,5 +67,8 @@ EOF
   chmod 755 "$BUILD/DEBIAN/$script"
 done
 
+# Permisos estándar de Debian para las carpetas, sea cual sea el umask local.
+find "$BUILD" -type d -exec chmod 755 {} +
+
 dpkg-deb --root-owner-group --build "$BUILD" "$DIST/$PKG.deb"
 echo "Paquete creado: $DIST/$PKG.deb"
