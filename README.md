@@ -88,7 +88,7 @@ del sistema.
 git clone https://github.com/nageko8/Glee-MD.git
 cd Glee-MD
 packaging/build-deb.sh
-sudo apt install ./dist/gleemd_0.5.0_all.deb
+sudo apt install ./dist/gleemd_0.5.1_all.deb
 ```
 
 `apt` instala también las dependencias. Después tendrás **Glee MD** en el

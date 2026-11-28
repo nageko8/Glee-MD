@@ -21,7 +21,7 @@ FITNESS FOR A PARTICULAR PURPOSE. See the LICENSE file for details.
 """
 
 #: Versión de la aplicación. ``packaging/build-deb.sh`` la lee de aquí.
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 #: Nombre visible de la aplicación (título de ventana, diálogo "Acerca de").
 APP_NAME = "Glee MD"
