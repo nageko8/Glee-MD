@@ -44,8 +44,8 @@ class Settings:
 
     #: Id del tema (ver ``themes.THEMES``) o ``"aleatorio"``.
     theme: str = DEFAULT_THEME_ID
-    #: Modo oscuro activado.
-    dark: bool = False
+    # El modo oscuro no se guarda a propósito: la app arranca siempre en el
+    # modo del sistema (ver system_theme.py).
     #: Semilla del tema pastel aleatorio (mismo número → mismo color).
     random_seed: int = field(default_factory=new_seed)
     #: Panel lateral de recientes visible.

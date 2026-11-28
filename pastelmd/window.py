@@ -7,10 +7,6 @@ Estructura de widgets::
         ├── fila superior (Gtk.Box horizontal)
         │   ├── botón ☰ (Gtk.ToggleButton, acción win.sidebar)
         │   └── Gtk.MenuBar  (Archivo · Editar · Ver · Ayuda, modelo de app.py)
-        ├── barra de herramientas (.pastel-toolbar)
-        │   ├── botón "Editar" (acción win.edit-mode)
-        │   ├── nombre del documento + punto de "sin guardar"
-        │   └── interruptor "Oscuro" (acción app.dark)
         ├── Gtk.SearchBar (Ctrl+F)
         └── outer_paned (Gtk.Paned horizontal, .pastel-paned)
             ├── Sidebar (recientes)            ← se cierra arrastrando o con ☰
@@ -42,7 +38,7 @@ import os
 
 from . import APP_NAME, renderer
 from .editor import Editor
-from .gtk_deps import Gdk, Gio, GLib, Gtk, Pango
+from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .sidebar import Sidebar
 from .viewer import Viewer
 
@@ -62,12 +58,13 @@ Un lector y editor de **Markdown** sencillo y con colores suaves.
 
 - **Archivo → Abrir…** (`Ctrl+O`) para leer un archivo `.md`.
 - **Archivo → Nuevo** (`Ctrl+N`) para escribir uno desde cero.
-- Los archivos se abren en **modo lectura**. Pulsa **Editar** en la barra
+- Los archivos se abren en **modo lectura**. Usa **Editar → Modo edición**
   (`Ctrl+E`) para editarlos con vista previa en directo.
 - El botón **☰** de la esquina superior izquierda abre y cierra el panel de
   **recientes**. También puedes cerrarlo arrastrando su borde hacia la izquierda.
 - En **Ver → Temas** tienes varios temas pastel y uno **aleatorio**.
-  El interruptor **Oscuro** cambia entre claro y oscuro.
+- La app arranca en el modo claro u oscuro de tu sistema. Puedes cambiarlo
+  con **Ver → Modo oscuro**.
 
 ## Atajos
 
@@ -129,34 +126,9 @@ class MainWindow(Gtk.ApplicationWindow):
         menubar = Gtk.MenuBar.new_from_model(self.app.menu_model)
         top.pack_start(menubar, True, True, 0)
         root.pack_start(top, False, False, 0)
-
-        # --- Barra de herramientas ----------------------------------------
-        toolbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        toolbar.get_style_context().add_class("pastel-toolbar")
-        toolbar.set_border_width(4)
-
-        self.edit_button = Gtk.ToggleButton(label="✎ Editar")
-        self.edit_button.set_action_name("win.edit-mode")
-        self.edit_button.set_tooltip_text("Cambiar entre lectura y edición (Ctrl+E)")
-        toolbar.pack_start(self.edit_button, False, False, 0)
-
-        self.title_label = Gtk.Label(xalign=0)
-        self.title_label.get_style_context().add_class("doc-title")
-        self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self.modified_dot = Gtk.Label(label="●")
-        self.modified_dot.get_style_context().add_class("modified-dot")
-        self.modified_dot.set_tooltip_text("Cambios sin guardar")
-        self.modified_dot.set_no_show_all(True)
-        toolbar.pack_start(self.title_label, True, True, 4)
-        toolbar.pack_start(self.modified_dot, False, False, 0)
-
-        dark_switch = Gtk.Switch()
-        dark_switch.set_action_name("app.dark")
-        dark_switch.set_valign(Gtk.Align.CENTER)
-        dark_switch.set_tooltip_text("Modo oscuro (Ctrl+Shift+D)")
-        toolbar.pack_end(dark_switch, False, False, 0)
-        toolbar.pack_end(Gtk.Label(label="Oscuro"), False, False, 0)
-        root.pack_start(toolbar, False, False, 0)
+        # No hay barra de herramientas: el modo edición y el oscuro están en el
+        # menú (Editar → Modo edición, Ver → Modo oscuro), y el nombre del
+        # archivo ya sale en el título de la ventana.
 
         # --- Barra de búsqueda --------------------------------------------
         self.search_entry = Gtk.SearchEntry()
@@ -418,7 +390,7 @@ class MainWindow(Gtk.ApplicationWindow):
         El CSS de GTK ya lo ha cargado la app para toda la pantalla; aquí
         falta el esquema del editor y volver a pintar la vista.
         """
-        self.editor.set_dark(self.app.settings.dark)
+        self.editor.set_dark(self.app.dark)
         self.render(keep_scroll=True)
 
     def _on_content_changed(self, _editor) -> None:
@@ -602,16 +574,13 @@ class MainWindow(Gtk.ApplicationWindow):
     # ============================================================ utilidades
 
     def _update_title(self) -> None:
-        """Actualiza el título de la ventana y el de la barra de herramientas."""
+        """Actualiza el título de la ventana: «• nombre — Pastel MD» (• = sin guardar)."""
         if self.is_welcome:
             name = "Bienvenida"
         else:
             name = os.path.basename(self.path) if self.path else "Sin título"
         modified = (not self.is_welcome) and self.editor.is_modified()
         self.set_title(f"{'• ' if modified else ''}{name} — {APP_NAME}")
-        self.title_label.set_text(name)
-        self.title_label.set_tooltip_text(self.path or "")
-        self.modified_dot.set_visible(modified)
 
     def _default_folder(self) -> str:
         """Carpeta inicial de los diálogos: la del documento o la personal."""

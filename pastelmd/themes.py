@@ -40,7 +40,7 @@ class Palette:
 
     Atributos:
         bg: fondo principal del documento y del editor.
-        surface: fondo de superficies secundarias (panel lateral, barra).
+        surface: fondo de superficies secundarias (panel lateral, tablas, citas).
         text: color del texto normal.
         muted: texto secundario (rutas en recientes, pies, citas).
         accent: color de acento suave (selección, fila activa, bordes de cita).
@@ -244,9 +244,6 @@ def gtk_css(p: Palette) -> str:
 .pastel-sidebar .recent-dir {{ color: {p.muted}; font-size: smaller; }}
 .pastel-sidebar row.missing label {{ color: alpha({p.muted}, 0.6); text-decoration-line: line-through; }}
 .pastel-sidebar button {{ color: {p.text}; }}
-.pastel-toolbar {{ background-color: {p.surface}; color: {p.text}; border-bottom: 1px solid {p.border}; }}
-.pastel-toolbar .doc-title {{ color: {p.heading}; font-weight: bold; }}
-.pastel-toolbar .modified-dot {{ color: {p.link}; }}
 textview.pastel-editor, textview.pastel-editor text {{ background-color: {p.bg}; color: {p.text}; }}
 textview.pastel-editor text selection {{ background-color: {p.accent}; color: {p.text}; }}
 textview.pastel-editor border.left, textview.pastel-editor gutter {{ background-color: {p.surface}; color: {p.muted}; }}

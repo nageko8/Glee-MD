@@ -13,7 +13,7 @@ del sistema.
 
 - **Modo lectura** por defecto, con el Markdown renderizado: tablas, código
   resaltado, notas al pie, imágenes relativas e índice con `[TOC]`.
-- **Modo edición** (botón **✎ Editar** o `Ctrl+E`): editor con resaltado de
+- **Modo edición** (**Editar → Modo edición** o `Ctrl+E`): editor con resaltado de
   sintaxis a la izquierda y vista previa en directo a la derecha.
 - **Menú superior nativo**: Archivo (nuevo, abrir, guardar, guardar como,
   cerrar), Editar (modo edición, deshacer, rehacer, buscar), Ver (panel,
@@ -25,8 +25,9 @@ del sistema.
   - para volver a abrirlo, pulsa ☰ (o `F9`).
 - **Temas pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa, Limón y **Pastel
   aleatorio**. "Generar otro pastel aleatorio" cambia el color.
-- **Claro/oscuro** con el interruptor de la barra (`Ctrl+Shift+D`). Cada tema
-  tiene sus dos variantes.
+- **Claro/oscuro**: arranca en el modo de tu sistema (tema GTK oscuro o claro)
+  y lo sigue si lo cambias. **Ver → Modo oscuro** (`Ctrl+Shift+D`) lo cambia
+  solo para la sesión actual. Cada tema tiene sus dos variantes.
 - Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana,
   el tema y el panel, y los enlaces a otros `.md` se abren dentro de la app.
 
@@ -95,7 +96,7 @@ empezar con los valores por defecto.
 ```
 pastelmd/
   app.py        aplicación: menú, atajos, temas, instancia única
-  window.py     ventana: barras, panel, modos, abrir/guardar
+  window.py     ventana: menú, panel, modos, abrir/guardar
   sidebar.py    panel de recientes
   viewer.py     vista de lectura (WebKit)
   editor.py     editor (GtkSourceView)
@@ -103,6 +104,7 @@ pastelmd/
   themes.py     paletas pastel y CSS      (sin GTK)
   settings.py   configuración JSON        (sin GTK)
   recent.py     lista de recientes        (sin GTK)
+  system_theme.py  detecta el modo claro/oscuro del sistema
   gtk_deps.py   versiones de GTK/WebKit/GtkSourceView
 data/           lanzador .desktop e icono
 packaging/      script para crear el .deb

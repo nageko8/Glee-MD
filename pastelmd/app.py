@@ -29,6 +29,7 @@ from . import APP_ID, APP_NAME, APP_SLUG, __version__, themes
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .recent import RecentFiles
 from .settings import Settings
+from .system_theme import SystemTheme
 from .window import MainWindow
 
 #: Atajos de teclado de cada acción. Las acciones ``win.*`` están en window.py.
@@ -126,6 +127,11 @@ class PastelApp(Gtk.Application):
         self.recent: RecentFiles | None = None
         self.menu_model: Gio.Menu | None = None
         self.css_provider: Gtk.CssProvider | None = None
+        self.system_theme: SystemTheme | None = None
+        #: Modo oscuro activo. No se guarda: al arrancar se toma del sistema.
+        self.dark = False
+        #: Lo que dice el sistema ahora mismo (se actualiza al cambiar).
+        self._system_dark = False
 
     # ------------------------------------------------------------ ciclo de vida
 
@@ -150,6 +156,12 @@ class PastelApp(Gtk.Application):
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), self.css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+
+        # Modo claro/oscuro: se arranca en el del sistema y se le sigue mientras
+        # el usuario no elija otro en Ver → Modo oscuro (ver _on_dark_changed).
+        self.system_theme = SystemTheme()
+        self._system_dark = self.dark = self.system_theme.is_dark()
+        self.system_theme.connect("changed", self._on_system_dark_changed)
 
         self._create_actions()
         for action, accels in ACCELERATORS.items():
@@ -208,7 +220,7 @@ class PastelApp(Gtk.Application):
         self.theme_action.connect("change-state", self._on_theme_changed)
         self.add_action(self.theme_action)
 
-        self.dark_action = Gio.SimpleAction.new_stateful("dark", None, GLib.Variant("b", self.settings.dark))
+        self.dark_action = Gio.SimpleAction.new_stateful("dark", None, GLib.Variant("b", self.dark))
         self.dark_action.connect("change-state", self._on_dark_changed)
         self.add_action(self.dark_action)
 
@@ -225,9 +237,21 @@ class PastelApp(Gtk.Application):
         self.apply_theme()
 
     def _on_dark_changed(self, action, value) -> None:
+        """El usuario cambió el modo en Ver → Modo oscuro (solo para esta sesión)."""
         action.set_state(value)
-        self.settings.dark = value.get_boolean()
+        self.dark = value.get_boolean()
         self.apply_theme()
+
+    def _on_system_dark_changed(self, _monitor, dark: bool) -> None:
+        """El sistema cambió de modo.
+
+        Se sigue al sistema solo si el usuario no había elegido un modo
+        distinto: si la app estaba igual que el sistema, cambia con él.
+        """
+        following = self.dark == self._system_dark
+        self._system_dark = dark
+        if following and self.dark != dark:
+            self.dark_action.change_state(GLib.Variant("b", dark))
 
     def _on_random_again(self, *_args) -> None:
         """Nueva semilla → nuevo tono pastel, y activa el tema aleatorio."""
@@ -261,20 +285,20 @@ class PastelApp(Gtk.Application):
     def current_palette(self) -> themes.Palette:
         """Paleta del tema activo, según la configuración."""
         s = self.settings
-        return themes.get_palette(s.theme, s.dark, s.random_seed)
+        return themes.get_palette(s.theme, self.dark, s.random_seed)
 
     def apply_theme(self) -> None:
-        """Aplica tema y modo claro/oscuro a toda la app y lo guarda.
+        """Aplica tema y modo claro/oscuro a toda la app y guarda el tema.
 
         1. Pide al tema GTK del sistema su variante oscura o clara (afecta al
            menú, los diálogos, etc., si el tema del sistema tiene variante).
-        2. Carga el CSS de las partes pastel (panel, barra, editor).
+        2. Carga el CSS de las partes pastel (panel, editor).
         3. Cada ventana actualiza el editor y vuelve a pintar el documento.
         """
         palette = self.current_palette()
         gtk_settings = Gtk.Settings.get_default()
         if gtk_settings is not None:
-            gtk_settings.set_property("gtk-application-prefer-dark-theme", self.settings.dark)
+            gtk_settings.set_property("gtk-application-prefer-dark-theme", self.dark)
         self.css_provider.load_from_data(themes.gtk_css(palette).encode("utf-8"))
         for window in self.get_windows():
             if isinstance(window, MainWindow):

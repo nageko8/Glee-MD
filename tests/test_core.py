@@ -117,7 +117,7 @@ def test_render_is_stateless_between_calls():
 
 def test_settings_roundtrip(tmp_path):
     path = tmp_path / "config.json"
-    s = Settings(theme="cielo", dark=True, sidebar_width=300, random_seed=7)
+    s = Settings(theme="cielo", sidebar_visible=False, sidebar_width=300, random_seed=7)
     s.save(path)
     loaded = Settings.load(path)
     assert loaded == s
@@ -128,11 +128,12 @@ def test_settings_tolerates_bad_files(tmp_path):
     assert Settings.load(path).theme == themes.DEFAULT_THEME_ID  # no existe
 
     path.write_text("{ esto no es json")
-    assert Settings.load(path).dark is False
+    assert Settings.load(path).sidebar_visible is True
 
-    path.write_text(json.dumps({"dark": "sí", "sidebar_width": True, "theme": "menta", "otra": 1}))
+    path.write_text(json.dumps({"sidebar_visible": "sí", "sidebar_width": True, "theme": "menta", "dark": True}))
     s = Settings.load(path)
-    assert s.dark is False  # tipo incorrecto → valor por defecto
+    assert s.sidebar_visible is True  # tipo incorrecto → valor por defecto
+    assert not hasattr(s, "dark")  # claves antiguas o desconocidas se ignoran
     assert s.sidebar_width == 240  # bool no cuenta como int
     assert s.theme == "menta"
 

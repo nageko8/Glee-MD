@@ -9,7 +9,7 @@ docstring inicial con los detalles.
                   ┌───────────────────────────── PastelApp (app.py) ─────────────────────────────┐
                   │ settings (Settings)   recent (RecentFiles)   menu_model (Gio.Menu)          │
                   │ acciones app.*: theme, dark, random-again, about, quit                      │
-                  │ CssProvider con themes.gtk_css(paleta)                                      │
+                  │ CssProvider con themes.gtk_css(paleta)   system_theme (SystemTheme)        │
                   └───────────────┬──────────────────────────────────────────────────────────────┘
                                   │ crea una o varias
                   ┌───────────────▼──────────────── MainWindow (window.py) ─────────────────────┐
@@ -17,7 +17,7 @@ docstring inicial con los detalles.
                   │                 find, sidebar                                                 │
                   │ estado: path, is_welcome                                                      │
                   │                                                                               │
-                  │  ☰ + MenuBar │ barra: ✎ Editar · título · Oscuro │ SearchBar                  │
+                  │  ☰ + MenuBar (nombre del archivo en el título del WM) │ SearchBar              │
                   │  ┌─ outer_paned ─────────────────────────────────────────────────────┐       │
                   │  │ Sidebar (sidebar.py) │ inner_paned: Editor (editor.py) │ Viewer   │       │
                   │  └───────────────────────────────────────────────────────────────────┘       │
@@ -55,7 +55,7 @@ que usa una ventana vacía o crea otra.
 tecla ─▶ GtkSource.Buffer "changed" ─▶ Editor._on_changed (reinicia temporizador 300 ms)
                                         └─(300 ms sin teclear)─▶ señal "content-changed"
                                               └─▶ MainWindow._on_content_changed ─▶ render()
-Buffer "modified-changed" ─▶ señal "modified-changed" ─▶ _update_title() (● y "•" en el título)
+Buffer "modified-changed" ─▶ señal "modified-changed" ─▶ _update_title() ("•" en el título)
 ```
 
 `render()` genera el HTML con `renderer.render(texto, paleta, título, scroll_y)`
@@ -68,7 +68,7 @@ no salta al principio con cada tecla.
 
 ```
 Ver → Temas → X   ─▶ acción app.theme (estado "s")  ─┐
-Interruptor Oscuro ─▶ acción app.dark (estado "b")   ─┼─▶ PastelApp.apply_theme()
+Ver → Modo oscuro  ─▶ acción app.dark (estado "b")   ─┼─▶ PastelApp.apply_theme()
 Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-application-prefer-dark-theme
                                                             ├─ css_provider ← themes.gtk_css(paleta)
                                                             ├─ cada ventana: apply_theme()
@@ -76,6 +76,14 @@ Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-app
                                                             │     └─ render()  (CSS de la vista)
                                                             └─ settings.save()
 ```
+
+**Modo oscuro al arrancar:** `PastelApp.dark` no se guarda en la configuración.
+Al arrancar se toma de `SystemTheme.is_dark()` (`system_theme.py`), que mira
+si el tema GTK del sistema es oscuro midiendo la luminancia de su color de
+fondo, y como segunda opción el portal `org.freedesktop.appearance`. Si el
+sistema cambia de modo con la app abierta, `SystemTheme` emite `changed` y la
+app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
+(`PastelApp._on_system_dark_changed`).
 
 ### Panel lateral
 
@@ -107,6 +115,7 @@ Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-app
 | `themes.py`   | Paletas y CSS | `THEMES`, `palette_from_hue()`, `preview_css()`, `gtk_css()` |
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` | `RecentFiles` |
+| `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
 
 ## Recetas
 
@@ -125,7 +134,7 @@ Aparece solo en Ver → Temas. Para ver los tonos, busca "rueda de color HSL":
 
 - Colores (luminosidad, saturación): `palette_from_hue()` en `themes.py`.
 - Tipografía, márgenes y ancho de lectura del documento: `preview_css()`.
-- Colores del panel, la barra y el editor: `gtk_css()`. Usa selectores con
+- Colores del panel y el editor: `gtk_css()`. Usa selectores con
   clases `pastel-*`; para depurar, lanza la app con
   `GTK_DEBUG=interactive ./run.sh` y abre el inspector de GTK.
 - Colores del código: `PYGMENTS_STYLES_*` en `renderer.py` (lista de estilos:
@@ -151,10 +160,11 @@ Para un elemento con casilla usa `Gio.SimpleAction.new_stateful(nombre, None,
 GLib.Variant("b", False))`. Para uno de radio, una acción con estado `"s"` y
 elementos `"app.accion::valor"` (como los temas).
 
-### Añadir un botón a la barra de herramientas
+### Añadir un botón junto al ☰
 
-En `MainWindow._build_ui()`, sección "Barra de herramientas": crea el botón y
-enlázalo a una acción con `set_action_name("win.algo")`. Así se activa y
+En `MainWindow._build_ui()`, sección "Fila superior": crea el botón, enlázalo
+a una acción con `set_action_name("win.algo")` y añádelo a `top` con
+`pack_start` (antes del menú) o `pack_end` (a la derecha). Así se activa y
 desactiva solo según la acción.
 
 ### Añadir una extensión de Markdown
@@ -188,7 +198,7 @@ mano. Lista de comprobación rápida:
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
 2. `Ctrl+E`: aparecen el editor y la vista previa; al escribir se actualiza la vista sin saltar.
 3. Arrastra el borde del panel a la izquierda hasta cerrarlo; vuelve con ☰.
-4. Prueba Ver → Temas, Pastel aleatorio, "Generar otro" y el interruptor Oscuro.
+4. Prueba Ver → Temas, Pastel aleatorio, "Generar otro" y Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
 5. Modifica, cierra la ventana: debe preguntar si guardar.
 6. Clic en "ver la arquitectura" en el ejemplo: abre este archivo.
 
