@@ -180,7 +180,7 @@ def preview_css(p: Palette) -> str:
     """CSS del documento HTML que muestra la vista de lectura (WebKit).
 
     No incluye el CSS del resaltado de código; eso lo añade
-    :mod:`pastelmd.renderer` con Pygments.
+    :mod:`gleemd.renderer` con Pygments.
     """
     return f"""
 :root {{ color-scheme: {"dark" if p.dark else "light"}; }}
@@ -229,7 +229,7 @@ img {{ max-width: 100%; border-radius: 6px; }}
 
 
 def gtk_css(p: Palette) -> str:
-    """CSS de GTK para las partes de la interfaz que pinta Pastel MD.
+    """CSS de GTK para las partes de la interfaz que pinta Glee MD.
 
     Solo afecta a widgets con clases propias (``pastel-*``). El menú, los
     diálogos y el marco de la ventana siguen con el tema del sistema para

@@ -1,6 +1,6 @@
 # Documento de ejemplo
 
-Este archivo sirve para **probar** cómo se ve Pastel MD. Tiene un poco de
+Este archivo sirve para **probar** cómo se ve Glee MD. Tiene un poco de
 todo lo que admite el Markdown de la aplicación.
 
 [TOC]
@@ -41,7 +41,7 @@ def saludar(nombre: str) -> str:
 
 Las rutas relativas se resuelven respecto a la carpeta del archivo:
 
-![Icono de Pastel MD](../data/pastelmd.svg)
+![Icono de Glee MD](../data/gleemd.svg)
 
 ---
 

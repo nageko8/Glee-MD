@@ -1,31 +1,31 @@
 """La aplicación GTK: estado global, menú, atajos y temas.
 
-``PastelApp`` es un ``Gtk.Application``, lo que da gratis:
+``GleeApp`` es un ``Gtk.Application``, lo que da gratis:
 
-* **Instancia única**: si Pastel MD ya está abierto y abres otro ``.md``
-  (desde el gestor de archivos o con ``pastelmd archivo.md``), el archivo
+* **Instancia única**: si Glee MD ya está abierto y abres otro ``.md``
+  (desde el gestor de archivos o con ``gleemd archivo.md``), el archivo
   llega a la instancia que ya existe (:meth:`do_open`) en vez de arrancar
   otro proceso.
 * Gestión de varias ventanas y de las acciones ``app.*``.
 
 Qué vive en la aplicación (compartido por todas las ventanas):
 
-* ``settings``: :class:`pastelmd.settings.Settings`.
-* ``recent``: :class:`pastelmd.recent.RecentFiles`.
+* ``settings``: :class:`gleemd.settings.Settings`.
+* ``recent``: :class:`gleemd.recent.RecentFiles`.
 * El tema: acciones ``app.theme``, ``app.dark`` y ``app.random-again``, y
   el ``Gtk.CssProvider`` que colorea la interfaz.
 * ``menu_model``: el modelo del menú Archivo/Editar/Ver/Ayuda. Cada ventana
   crea su ``Gtk.MenuBar`` a partir de él.
 
 Qué vive en cada ventana: el documento y las acciones ``win.*``
-(ver :mod:`pastelmd.window`).
+(ver :mod:`gleemd.window`).
 """
 
 from __future__ import annotations
 
 import os
 
-from . import APP_ID, APP_NAME, APP_SLUG, __version__, themes
+from . import APP_ID, APP_NAME, APP_SLUG, __version__, legacy, themes
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .recent import RecentFiles
 from .settings import Settings
@@ -104,7 +104,7 @@ def build_menu_model() -> Gio.Menu:
     menubar.append_submenu("_Ver", view_menu)
 
     help_menu = Gio.Menu()
-    help_menu.append("_Acerca de Pastel MD", "app.about")
+    help_menu.append("_Acerca de Glee MD", "app.about")
     menubar.append_submenu("Ay_uda", help_menu)
     return menubar
 
@@ -115,11 +115,11 @@ def find_icon_file() -> str | None:
     return candidate if os.path.isfile(candidate) else None
 
 
-class PastelApp(Gtk.Application):
-    """Aplicación Pastel MD. Ver el docstring del módulo."""
+class GleeApp(Gtk.Application):
+    """Aplicación Glee MD. Ver el docstring del módulo."""
 
     def __init__(self):
-        # Nombre del programa para el gestor de ventanas (WM_CLASS = "pastelmd"),
+        # Nombre del programa para el gestor de ventanas (WM_CLASS = "gleemd"),
         # que coincide con StartupWMClass del lanzador .desktop.
         GLib.set_prgname(APP_SLUG)
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
@@ -139,6 +139,7 @@ class PastelApp(Gtk.Application):
         """Se ejecuta una vez, en la instancia principal, antes de abrir ventanas."""
         Gtk.Application.do_startup(self)
         GLib.set_application_name(APP_NAME)
+        legacy.migrate()  # Trae tema y recientes de "Pastel MD" (0.1.0) si hace falta.
         self.settings = Settings.load()
         self.recent = RecentFiles()
         self.menu_model = build_menu_model()
@@ -174,7 +175,7 @@ class PastelApp(Gtk.Application):
         window.present()
 
     def do_open(self, files, _n_files, _hint) -> None:
-        """Arranque con archivos: ``pastelmd a.md b.md`` o "Abrir con" del sistema.
+        """Arranque con archivos: ``gleemd a.md b.md`` o "Abrir con" del sistema.
 
         Cada archivo se abre en una ventana vacía (página de bienvenida) si
         hay una; si no, en una ventana nueva.

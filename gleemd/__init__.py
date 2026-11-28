@@ -1,4 +1,4 @@
-"""Pastel MD: lector y editor de Markdown nativo para escritorios GTK (XFCE, MATE, Cinnamon...).
+"""Glee MD: lector y editor de Markdown nativo para escritorios GTK (XFCE, MATE, Cinnamon...).
 
 Este paquete está dividido en dos grupos de módulos:
 
@@ -11,13 +11,13 @@ Consulta ``docs/ARQUITECTURA.md`` para ver cómo encajan las piezas.
 """
 
 #: Versión de la aplicación. ``packaging/build-deb.sh`` la lee de aquí.
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 #: Nombre visible de la aplicación (título de ventana, diálogo "Acerca de").
-APP_NAME = "Pastel MD"
+APP_NAME = "Glee MD"
 
 #: Identificador único de la aplicación para GTK/D-Bus (instancia única).
-APP_ID = "org.pastelmd.PastelMD"
+APP_ID = "org.gleemd.GleeMD"
 
 #: Nombre corto usado en rutas de configuración, ejecutable, icono, etc.
-APP_SLUG = "pastelmd"
+APP_SLUG = "gleemd"

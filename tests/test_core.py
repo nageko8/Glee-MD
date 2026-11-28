@@ -8,9 +8,9 @@ import json
 
 import pytest
 
-from pastelmd import renderer, themes
-from pastelmd.recent import RecentFiles
-from pastelmd.settings import Settings
+from gleemd import renderer, themes
+from gleemd.recent import RecentFiles
+from gleemd.settings import Settings
 
 
 def lightness(hex_color: str) -> float:
@@ -156,6 +156,24 @@ def test_recent_files(tmp_path):
 
     recent.clear()
     assert RecentFiles(store).items == []
+
+
+def test_legacy_migration(tmp_path, monkeypatch):
+    from gleemd import legacy
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    old_config = tmp_path / "config" / "pastelmd" / "config.json"
+    old_config.parent.mkdir(parents=True)
+    old_config.write_text('{"theme": "menta"}')
+
+    assert legacy.migrate() == [tmp_path / "config" / "gleemd" / "config.json"]
+    assert Settings.load().theme == "menta"
+
+    # Nunca sobrescribe lo que ya existe en la ruta nueva.
+    old_config.write_text('{"theme": "rosa"}')
+    assert legacy.migrate() == []
+    assert Settings.load().theme == "menta"
 
 
 def test_recent_tolerates_bad_file(tmp_path):

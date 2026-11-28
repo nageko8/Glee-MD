@@ -1,4 +1,4 @@
-"""Ventana principal de Pastel MD.
+"""Ventana principal de Glee MD.
 
 Estructura de widgets::
 
@@ -50,7 +50,7 @@ DEFAULT_SIDEBAR_WIDTH = 240
 
 #: Texto de la página que se ve cuando no hay ningún documento abierto.
 WELCOME_MD = """\
-# Bienvenido a Pastel MD
+# Bienvenido a Glee MD
 
 Un lector y editor de **Markdown** sencillo y con colores suaves.
 
@@ -324,7 +324,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _write(self, path: str) -> bool:
         """Escribe el texto del editor en ``path`` de forma atómica."""
-        tmp = f"{path}.pastelmd-tmp"
+        tmp = f"{path}.gleemd-tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
                 fh.write(self.editor.get_text())
@@ -574,7 +574,7 @@ class MainWindow(Gtk.ApplicationWindow):
     # ============================================================ utilidades
 
     def _update_title(self) -> None:
-        """Actualiza el título de la ventana: «• nombre — Pastel MD» (• = sin guardar)."""
+        """Actualiza el título de la ventana: «• nombre — Glee MD» (• = sin guardar)."""
         if self.is_welcome:
             name = "Bienvenida"
         else:

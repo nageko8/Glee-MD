@@ -1,4 +1,4 @@
-# Pastel MD
+# Glee MD
 
 Lector y editor de **Markdown** para escritorios Linux basados en Debian
 (Debian, Ubuntu, Linux Mint, MX…), con **temas pastel**, modo claro/oscuro y
@@ -39,14 +39,18 @@ del sistema.
 git clone https://github.com/nageko8/scaling-octo-broccoli.git
 cd scaling-octo-broccoli
 packaging/build-deb.sh
-sudo apt install ./dist/pastelmd_0.1.0_all.deb
+sudo apt install ./dist/gleemd_0.2.0_all.deb
 ```
 
-`apt` instala también las dependencias. Después tendrás **Pastel MD** en el
+`apt` instala también las dependencias. Después tendrás **Glee MD** en el
 menú de aplicaciones (Oficina / Accesorios), y podrás usar "Abrir con" sobre
-cualquier `.md` en Thunar o ejecutar `pastelmd archivo.md`.
+cualquier `.md` en Thunar o ejecutar `gleemd archivo.md`.
 
-Para desinstalarlo: `sudo apt remove pastelmd`.
+Para desinstalarlo: `sudo apt remove gleemd`.
+
+> **¿Tenías Pastel MD 0.1.0?** Era el nombre anterior de la app. Al instalar
+> Glee MD, apt quita el paquete `pastelmd` automáticamente, y en el primer
+> arranque se copian tu tema, el panel y tus recientes a las carpetas nuevas.
 
 ### Opción 2: ejecutar desde el código, sin instalar
 
@@ -79,8 +83,8 @@ sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
 
 | Qué              | Ruta                                      |
 |------------------|-------------------------------------------|
-| Configuración    | `~/.config/pastelmd/config.json`          |
-| Recientes        | `~/.local/state/pastelmd/recent.json`     |
+| Configuración    | `~/.config/gleemd/config.json`          |
+| Recientes        | `~/.local/state/gleemd/recent.json`     |
 
 Son JSON legibles. Si algo se rompe, bórralos con la app cerrada y vuelve a
 empezar con los valores por defecto.
@@ -91,10 +95,10 @@ empezar con los valores por defecto.
   **[docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)**.
 - Pruebas de la lógica sin interfaz: `sudo apt install python3-pytest` y
   después `python3 -m pytest tests/`.
-- Cada módulo de `pastelmd/` empieza con un docstring que explica qué hace.
+- Cada módulo de `gleemd/` empieza con un docstring que explica qué hace.
 
 ```
-pastelmd/
+gleemd/
   app.py        aplicación: menú, atajos, temas, instancia única
   window.py     ventana: menú, panel, modos, abrir/guardar
   sidebar.py    panel de recientes
@@ -105,6 +109,7 @@ pastelmd/
   settings.py   configuración JSON        (sin GTK)
   recent.py     lista de recientes        (sin GTK)
   system_theme.py  detecta el modo claro/oscuro del sistema
+  legacy.py     migración desde "Pastel MD" (0.1.0)
   gtk_deps.py   versiones de GTK/WebKit/GtkSourceView
 data/           lanzador .desktop e icono
 packaging/      script para crear el .deb

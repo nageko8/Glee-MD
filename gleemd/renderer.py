@@ -62,7 +62,7 @@ def markdown_to_html(text: str) -> str:
 def pygments_css(dark: bool) -> str:
     """CSS de Pygments para los bloques ``.codehilite``.
 
-    El fondo lo sobrescribe :func:`pastelmd.themes.preview_css` para que el
+    El fondo lo sobrescribe :func:`gleemd.themes.preview_css` para que el
     código combine con el tema pastel. Si Pygments no está, devuelve "".
     """
     try:
@@ -93,7 +93,7 @@ def build_document(body: str, palette: Palette, title: str = "", scroll_y: float
 
     1. Restaura el scroll a ``scroll_y`` en cuanto la página está lista.
     2. Avisa a Python de la posición del scroll cada vez que cambia, a través
-       del manejador ``scroll`` que registra :class:`pastelmd.viewer.Viewer`.
+       del manejador ``scroll`` que registra :class:`gleemd.viewer.Viewer`.
        Si la página se abre fuera de la app (sin ese manejador) no pasa nada.
     """
     css = preview_css(palette) + pygments_css(palette.dark)
