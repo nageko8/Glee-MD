@@ -85,8 +85,8 @@ del sistema.
 ### Opción 1: paquete .deb (recomendado)
 
 ```sh
-git clone https://github.com/nageko8/scaling-octo-broccoli.git
-cd scaling-octo-broccoli
+git clone https://github.com/nageko8/Glee-MD.git
+cd Glee-MD
 packaging/build-deb.sh
 sudo apt install ./dist/gleemd_0.5.0_all.deb
 ```
