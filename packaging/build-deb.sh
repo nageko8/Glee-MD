@@ -11,7 +11,7 @@
 #   /usr/bin/gleemd, /usr/bin/glee                 lanzador (glee es un alias)
 #   /usr/share/applications/gleemd.desktop         entrada del menú (asociada a .md)
 #   /usr/share/icons/hicolor/scalable/apps/gleemd.svg
-#   /usr/share/doc/gleemd/                          README y arquitectura
+#   /usr/share/doc/gleemd/                          README, arquitectura y copyright (GPL-3+)
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -33,6 +33,24 @@ install -m 644 "$ROOT"/gleemd/*.py "$BUILD/usr/lib/gleemd/gleemd/"
 install -m 644 "$ROOT/data/gleemd.desktop" "$BUILD/usr/share/applications/"
 install -m 644 "$ROOT/data/gleemd.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 "$ROOT/README.md" "$ROOT/docs/ARQUITECTURA.md" "$BUILD/usr/share/doc/gleemd/"
+
+# Licencia (formato de copyright de Debian; el texto de la GPL ya está en el sistema).
+cat > "$BUILD/usr/share/doc/gleemd/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Glee MD
+Source: https://github.com/nageko8/Glee-MD
+
+Files: *
+Copyright: 2026 Glee MD contributors
+License: GPL-3+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ On Debian systems, the complete text of the GNU General Public License
+ version 3 can be found in "/usr/share/common-licenses/GPL-3".
+EOF
 
 cat > "$BUILD/usr/bin/gleemd" <<'EOF'
 #!/bin/sh

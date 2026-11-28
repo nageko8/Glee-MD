@@ -299,7 +299,7 @@ class GleeApp(Gtk.Application):
         dialog.set_version(__version__)
         dialog.set_comments("Lector y editor de Markdown con temas de colores.")
         dialog.set_logo_icon_name(APP_SLUG)
-        dialog.set_license_type(Gtk.License.MIT_X11)
+        dialog.set_license_type(Gtk.License.GPL_3_0)
         dialog.run()
         dialog.destroy()
 

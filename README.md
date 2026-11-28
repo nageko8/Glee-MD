@@ -187,4 +187,9 @@ docs/           arquitectura y documento de ejemplo
 
 ## Licencia
 
-MIT.
+Glee MD es software libre: puedes redistribuirlo y modificarlo bajo los
+términos de la **GNU General Public License versión 3** o (a tu elección)
+cualquier versión posterior, publicada por la Free Software Foundation.
+Se distribuye sin ninguna garantía. Texto completo en [LICENSE](LICENSE).
+
+Las versiones 0.1.0 a 0.5.0 se publicaron con licencia MIT.
