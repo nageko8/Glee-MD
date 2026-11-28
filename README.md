@@ -56,25 +56,29 @@ del sistema.
 
 ## Capturas
 
-**Modo lectura** con el panel de recientes abierto (tema Azul):
+**Pantalla de bienvenida** la primera vez: crear un `.md`, abrir una carpeta o abrir un archivo (tema Azul):
 
-![Modo lectura con el panel de recientes](docs/screenshots/lectura.png)
+![Pantalla de bienvenida](docs/screenshots/bienvenida.png)
+
+**Modo lectura** con el panel lateral: recientes arriba y, debajo, el árbol de carpetas con tus notas (tema Azul):
+
+![Modo lectura con recientes y carpetas](docs/screenshots/lectura.png)
 
 **Modo edición** (`Ctrl+E`): editor con resaltado a la izquierda y vista previa en directo a la derecha (tema Lavanda):
 
 ![Modo edición con vista previa](docs/screenshots/edicion.png)
 
-**Ventana de temas** (**Ver → Temas…**, `Ctrl+T`): tarjetas de colores y pasteles, con vista previa del tema elegido:
+**Ventana de temas** (**Ver → Temas…**, `Ctrl+T`): colores, pasteles, paleta aleatoria y **Mis paletas**, con vista previa del tema elegido:
 
-![Diálogo de temas](docs/screenshots/temas.png)
+![Diálogo de temas con Mis paletas](docs/screenshots/temas.png)
 
-**Modo oscuro** (`Ctrl+Shift+D`) con el tema pastel Lavanda:
+**Editar paleta** (botón **✏ Editar…** del diálogo de temas): cambia cada color de la variante clara u oscura, con aviso de contraste y vista previa:
+
+![Editor de paletas](docs/screenshots/editor-paleta.png)
+
+**Modo oscuro** (`Ctrl+Shift+D`) con «Otoño», una paleta propia guardada en Mis paletas:
 
 ![Modo oscuro](docs/screenshots/oscuro.png)
-
-**Panel cerrado** (botón ☰ o `F9`): el documento ocupa todo el ancho:
-
-![Panel de recientes cerrado](docs/screenshots/panel-cerrado.png)
 
 ## Instalación
 
