@@ -20,11 +20,10 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from . import APP_SLUG
-from .themes import DEFAULT_THEME_ID, new_seed
 
 
 def config_dir() -> Path:
@@ -42,12 +41,10 @@ def default_config_path() -> Path:
 class Settings:
     """Preferencias de la aplicación. Cada campo se guarda tal cual en el JSON."""
 
-    #: Id del tema (ver ``themes.THEMES``) o ``"aleatorio"``.
-    theme: str = DEFAULT_THEME_ID
-    # El modo oscuro no se guarda a propósito: la app arranca siempre en el
-    # modo del sistema (ver system_theme.py).
-    #: Semilla del tema pastel aleatorio (mismo número → mismo color).
-    random_seed: int = field(default_factory=new_seed)
+    # El tema y el modo oscuro no se guardan a propósito: la app arranca
+    # siempre con un color normal al azar (themes.random_normal) y en el modo
+    # claro/oscuro del sistema (system_theme.py). Las claves "theme" o
+    # "random_seed" de versiones anteriores se ignoran al cargar.
     #: Panel lateral de recientes visible.
     sidebar_visible: bool = True
     #: Último ancho válido del panel lateral, en píxeles.

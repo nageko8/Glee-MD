@@ -1,25 +1,40 @@
-"""Temas de color pastel: paletas, tema aleatorio y generación de CSS.
+"""Temas de color: paletas, packs de temas, temas aleatorios y generación de CSS.
 
-Idea general
-------------
-Cada tema se define con **un único tono** (``hue``, de 0 a 360 grados en el
-círculo cromático). A partir de ese tono, :func:`palette_from_hue` calcula
-todos los colores que necesita la aplicación usando el modelo HSL
-(tono, saturación, luminosidad):
+Familias de temas
+-----------------
+Un :class:`Theme` pertenece a una de tres familias (``Theme.family``):
 
-* En la variante **clara**, los fondos tienen luminosidad muy alta (93-98 %)
-  y saturación moderada: eso es lo que hace que un color se vea "pastel".
-* En la variante **oscura**, los fondos son grises casi neutros teñidos del
-  tono, y los acentos (encabezados, enlaces) son pasteles claros, que
-  destacan sobre fondo oscuro sin cansar la vista.
+* ``"normal"``: **colores comunes**, con saturación media-alta (azul, verde,
+  rojo...). Están en :data:`NORMAL_THEMES`. La app arranca cada vez con un
+  color normal **aleatorio** (:func:`random_normal`).
+* ``"pastel"``: colores suaves, muy claros en modo claro. Están en
+  :data:`PASTEL_THEMES`, más el "Pastel aleatorio" (:func:`random_pastel`).
+* ``"random"``: **paleta aleatoria**, en la que *cada* color (fondo, texto,
+  títulos, enlaces, acento) tiene su propio tono al azar. Es lo que genera
+  el botón "Aleatorizar" del diálogo de temas (:func:`random_palette`).
 
-Así todos los temas son coherentes entre sí y añadir uno nuevo consiste en
-elegir un tono y un nombre (ver :data:`THEMES`).
+Cómo se calculan los colores
+----------------------------
+Los temas normales y pastel se definen con **un único tono** (``hue``, de 0 a
+360 grados en el círculo cromático). :func:`palette_pastel` y
+:func:`palette_normal` calculan a partir de él todos los colores con el modelo
+HSL (tono, saturación, luminosidad):
 
-El tema **aleatorio** elige el tono con un generador pseudoaleatorio a partir
-de una *semilla* guardada en la configuración. Mientras la semilla no cambie,
-el color es el mismo en cada arranque; "Generar otro pastel aleatorio" solo
-cambia la semilla.
+* **Pastel**: luminosidad muy alta y saturación moderada en modo claro;
+  acentos pastel claros sobre fondo casi neutro en modo oscuro.
+* **Normal**: el mismo esquema, pero con títulos, enlaces y acentos mucho más
+  saturados y fondos menos lavados. ``Theme.saturation`` permite apagar un
+  tema normal (por ejemplo Grafito o Sepia).
+
+Para que todo sea legible, la luminosidad del texto y la del fondo están
+siempre en extremos opuestos. Los tests comprueban el contraste (WCAG) de
+todos los temas, incluidas cientos de paletas aleatorias.
+
+Semillas
+--------
+Los temas aleatorios guardan una *semilla* (``Theme.seed``): con la misma
+semilla salen los mismos colores. Así, al cambiar entre claro y oscuro, una
+paleta aleatoria conserva sus tonos y solo ajusta las luminosidades.
 
 Este módulo no depende de GTK, así que se puede probar con pytest.
 """
@@ -30,8 +45,15 @@ import colorsys
 import random
 from dataclasses import dataclass
 
-#: Identificador del tema aleatorio (se guarda tal cual en la configuración).
-RANDOM_THEME_ID = "aleatorio"
+#: Familias de temas (ver docstring del módulo).
+FAMILY_NORMAL = "normal"
+FAMILY_PASTEL = "pastel"
+FAMILY_RANDOM = "random"
+
+#: Ids de los temas aleatorios.
+RANDOM_NORMAL_ID = "color-aleatorio"
+RANDOM_PASTEL_ID = "pastel-aleatorio"
+RANDOM_PALETTE_ID = "paleta-aleatoria"
 
 
 @dataclass(frozen=True)
@@ -65,31 +87,61 @@ class Palette:
 
 @dataclass(frozen=True)
 class Theme:
-    """Tema con nombre: un tono base del que salen la variante clara y la oscura."""
+    """Tema con nombre, del que salen una variante clara y otra oscura.
+
+    Atributos:
+        id: identificador único (sin espacios).
+        name: nombre visible en el diálogo de temas.
+        family: ``"normal"``, ``"pastel"`` o ``"random"``.
+        hue: tono base 0-360 (familias normal y pastel).
+        saturation: multiplicador de saturación (solo normal; 1 = normal,
+            valores bajos dan temas casi grises).
+        seed: semilla de los colores (solo familia random).
+    """
 
     id: str
     name: str
-    hue: float
+    family: str
+    hue: float = 0.0
+    saturation: float = 1.0
+    seed: int = 0
 
     def palette(self, dark: bool) -> Palette:
         """Devuelve la paleta clara u oscura de este tema."""
-        return palette_from_hue(self.hue, dark)
+        if self.family == FAMILY_PASTEL:
+            return palette_pastel(self.hue, dark)
+        if self.family == FAMILY_RANDOM:
+            return palette_random(self.seed, dark)
+        return palette_normal(self.hue, dark, self.saturation)
 
-
-#: Temas predefinidos, en el orden en que aparecen en el menú Ver → Temas.
-#: Para añadir un tema basta con añadir una línea con un id único,
-#: el nombre visible y el tono (0-360).
-THEMES: list[Theme] = [
-    Theme("lavanda", "Lavanda", 265),
-    Theme("menta", "Menta", 150),
-    Theme("melocoton", "Melocotón", 22),
-    Theme("cielo", "Cielo", 205),
-    Theme("rosa", "Rosa", 335),
-    Theme("limon", "Limón", 55),
+#: Pack de **colores comunes**, en el orden del diálogo de temas.
+#: Para añadir uno: id único, nombre, familia "normal", tono y, si quieres un
+#: color apagado, una saturación menor que 1.
+NORMAL_THEMES: list[Theme] = [
+    Theme("azul", "Azul", FAMILY_NORMAL, 215),
+    Theme("verde", "Verde", FAMILY_NORMAL, 140),
+    Theme("rojo", "Rojo", FAMILY_NORMAL, 355),
+    Theme("naranja", "Naranja", FAMILY_NORMAL, 26),
+    Theme("amarillo", "Amarillo", FAMILY_NORMAL, 46),
+    Theme("morado", "Morado", FAMILY_NORMAL, 275),
+    Theme("turquesa", "Turquesa", FAMILY_NORMAL, 178),
+    Theme("magenta", "Magenta", FAMILY_NORMAL, 320),
+    Theme("grafito", "Grafito", FAMILY_NORMAL, 215, saturation=0.15),
+    Theme("sepia", "Sepia", FAMILY_NORMAL, 32, saturation=0.5),
 ]
 
-#: Tema usado cuando la configuración no tiene uno válido.
-DEFAULT_THEME_ID = THEMES[0].id
+#: Pack **pastel**, en el orden del diálogo de temas.
+PASTEL_THEMES: list[Theme] = [
+    Theme("lavanda", "Lavanda", FAMILY_PASTEL, 265),
+    Theme("menta", "Menta", FAMILY_PASTEL, 150),
+    Theme("melocoton", "Melocotón", FAMILY_PASTEL, 22),
+    Theme("cielo", "Cielo", FAMILY_PASTEL, 205),
+    Theme("rosa", "Rosa", FAMILY_PASTEL, 335),
+    Theme("limon", "Limón", FAMILY_PASTEL, 55),
+]
+
+#: Todos los temas con nombre fijo.
+THEMES: list[Theme] = NORMAL_THEMES + PASTEL_THEMES
 
 
 def hsl(h: float, s: float, l: float) -> str:
@@ -97,78 +149,233 @@ def hsl(h: float, s: float, l: float) -> str:
 
     Args:
         h: tono en grados (se normaliza a 0-360).
-        s: saturación de 0 a 100.
-        l: luminosidad de 0 a 100.
+        s: saturación de 0 a 100 (se recorta a ese rango).
+        l: luminosidad de 0 a 100 (se recorta a ese rango).
     """
+    s = min(max(s, 0.0), 100.0)
+    l = min(max(l, 0.0), 100.0)
     # colorsys usa el orden HLS y valores 0-1.
     r, g, b = colorsys.hls_to_rgb((h % 360) / 360.0, l / 100.0, s / 100.0)
     return "#{:02x}{:02x}{:02x}".format(round(r * 255), round(g * 255), round(b * 255))
 
+#: Contraste mínimo (WCAG) de cada color de texto sobre ``surface``, el fondo
+#: más exigente (en claro es más oscuro que ``bg``; en oscuro, más claro).
+MIN_CONTRAST_TEXT = 7.0
+MIN_CONTRAST_OTHER = 4.5
 
-def palette_from_hue(hue: float, dark: bool) -> Palette:
-    """Calcula una paleta completa a partir de un tono.
 
-    Los números de saturación y luminosidad están ajustados a mano para que
-    el texto tenga buen contraste con el fondo en ambos modos. Si quieres
-    retocar el "carácter" de todos los temas a la vez, este es el sitio.
+def readable(h: float, s: float, l: float, ref: str, target: float) -> str:
+    """Color HSL ajustado para que contraste al menos ``target`` con ``ref``.
+
+    La luminosidad HSL no es perceptual: un amarillo o un verde al 33 % se ve
+    mucho más claro que un azul al 33 %. Por eso, en vez de fiarse de los
+    números fijos, se parte de ``l`` y se va oscureciendo (si ``ref`` es
+    claro) o aclarando (si es oscuro) de 2 en 2 hasta llegar al contraste
+    pedido. Para los tonos "fáciles" no cambia nada.
+    """
+    step = -2.0 if relative_luminance(ref) > 0.18 else 2.0
+    color = hsl(h, s, l)
+    while contrast(color, ref) < target and 0.0 < l < 100.0:
+        l += step
+        color = hsl(h, s, l)
+    return color
+
+
+def _build(bg, surface, accent, code_bg, border, text, muted, heading, link, dark) -> Palette:
+    """Monta una Palette ajustando el contraste de los colores de texto.
+
+    ``text``, ``muted``, ``heading`` y ``link`` se pasan como tuplas HSL
+    ``(h, s, l)`` de partida; el resto, como ``#rrggbb`` ya calculados.
+    """
+    return Palette(
+        bg=bg,
+        surface=surface,
+        text=readable(*text, surface, MIN_CONTRAST_TEXT),
+        muted=readable(*muted, surface, MIN_CONTRAST_OTHER),
+        accent=accent,
+        heading=readable(*heading, surface, MIN_CONTRAST_OTHER),
+        link=readable(*link, surface, MIN_CONTRAST_OTHER),
+        code_bg=code_bg,
+        border=border,
+        dark=dark,
+    )
+
+
+def palette_pastel(hue: float, dark: bool) -> Palette:
+    """Paleta pastel a partir de un tono.
+
+    Los números son el punto de partida "de diseño"; :func:`readable` solo
+    los corrige si algún tono quedaría con poco contraste. Para retocar el
+    carácter de todos los pasteles a la vez, este es el sitio.
     """
     if dark:
-        return Palette(
+        return _build(
             bg=hsl(hue, 16, 13),
             surface=hsl(hue, 16, 17),
-            text=hsl(hue, 25, 88),
-            muted=hsl(hue, 12, 64),
             accent=hsl(hue, 35, 32),
-            heading=hsl(hue, 70, 82),
-            link=hsl(hue + 20, 75, 78),
             code_bg=hsl(hue, 16, 19),
             border=hsl(hue, 14, 27),
+            text=(hue, 25, 88),
+            muted=(hue, 12, 64),
+            heading=(hue, 70, 82),
+            link=(hue + 20, 75, 78),
             dark=True,
         )
-    return Palette(
+    return _build(
         bg=hsl(hue, 70, 98),
         surface=hsl(hue, 50, 93),
-        text=hsl(hue, 20, 18),
-        muted=hsl(hue, 12, 42),
         accent=hsl(hue, 60, 84),
-        heading=hsl(hue, 45, 32),
-        link=hsl(hue + 20, 55, 36),
         code_bg=hsl(hue, 45, 94),
         border=hsl(hue, 30, 84),
+        text=(hue, 20, 18),
+        muted=(hue, 12, 42),
+        heading=(hue, 45, 32),
+        link=(hue + 20, 55, 36),
         dark=False,
     )
 
 
-def random_hue(seed: int) -> float:
-    """Tono pseudoaleatorio (0-360) determinado por ``seed``.
+def palette_normal(hue: float, dark: bool, saturation: float = 1.0) -> Palette:
+    """Paleta de color "normal" (no pastel) a partir de un tono.
 
-    Misma semilla → mismo tono, así el tema aleatorio sobrevive a reinicios.
+    Comparada con :func:`palette_pastel`: títulos, enlaces y acentos más
+    saturados, y un panel lateral con más color. ``saturation`` multiplica
+    todas las saturaciones (1 = color pleno; 0,15 = casi gris).
     """
-    return random.Random(seed).uniform(0.0, 360.0)
+    s = saturation
+    if dark:
+        return _build(
+            bg=hsl(hue, 22 * s, 11),
+            surface=hsl(hue, 32 * s, 17),
+            accent=hsl(hue, 65 * s, 36),
+            code_bg=hsl(hue, 22 * s, 16),
+            border=hsl(hue, 22 * s, 27),
+            text=(hue, 12 * s, 90),
+            muted=(hue, 10 * s, 64),
+            heading=(hue, 85 * s, 68),
+            link=(hue + 25, 90 * s, 70),
+            dark=True,
+        )
+    return _build(
+        bg=hsl(hue, 30 * s, 98),
+        surface=hsl(hue, 55 * s, 88),
+        accent=hsl(hue, 80 * s, 72),
+        code_bg=hsl(hue, 35 * s, 93),
+        border=hsl(hue, 40 * s, 78),
+        text=(hue, 30 * s, 12),
+        muted=(hue, 15 * s, 36),
+        heading=(hue, 85 * s, 30),
+        link=(hue + 25, 85 * s, 32),
+        dark=False,
+    )
+
+
+def palette_random(seed: int, dark: bool) -> Palette:
+    """Paleta con colores al azar: cada papel tiene su propio tono.
+
+    El fondo, el texto, los títulos, los enlaces y el acento eligen tono y
+    saturación al azar. Las luminosidades salen de rangos seguros (texto muy
+    oscuro sobre fondo muy claro, o al revés) y :func:`readable` remata el
+    contraste, así que el resultado es raro a propósito pero siempre legible.
+
+    La misma ``seed`` da los mismos tonos en claro y en oscuro.
+    """
+    rnd = random.Random(seed)
+    bg_h, text_h, head_h, link_h, acc_h = (rnd.uniform(0, 360) for _ in range(5))
+    bg_s = rnd.uniform(25, 75)
+    text_s = rnd.uniform(10, 45)
+    head_s = rnd.uniform(55, 90)
+    link_s = rnd.uniform(60, 95)
+    acc_s = rnd.uniform(45, 85)
+    if dark:
+        bg_l = rnd.uniform(9, 14)
+        return _build(
+            bg=hsl(bg_h, bg_s * 0.5, bg_l),
+            surface=hsl(bg_h, bg_s * 0.6, bg_l + 5),
+            accent=hsl(acc_h, acc_s * 0.7, 34),
+            code_bg=hsl(bg_h, bg_s * 0.5, bg_l + 4),
+            border=hsl(bg_h, bg_s * 0.4, bg_l + 15),
+            text=(text_h, text_s, 89),
+            muted=(text_h, text_s * 0.5, 66),
+            heading=(head_h, head_s, 72),
+            link=(link_h, link_s, 72),
+            dark=True,
+        )
+    bg_l = rnd.uniform(94, 98)
+    return _build(
+        bg=hsl(bg_h, bg_s, bg_l),
+        surface=hsl(bg_h, bg_s, bg_l - 7),
+        accent=hsl(acc_h, acc_s, 76),
+        code_bg=hsl(bg_h, bg_s * 0.8, bg_l - 3),
+        border=hsl(bg_h, bg_s * 0.6, 80),
+        text=(text_h, text_s, 13),
+        muted=(text_h, text_s * 0.6, 36),
+        heading=(head_h, head_s, 30),
+        link=(link_h, link_s, 30),
+        dark=False,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Temas aleatorios
+# ---------------------------------------------------------------------------
 
 
 def new_seed() -> int:
-    """Genera una semilla nueva para el tema aleatorio."""
+    """Genera una semilla nueva para un tema aleatorio."""
     return random.randrange(1, 2**31)
 
 
-def get_theme(theme_id: str, seed: int = 1) -> Theme:
-    """Devuelve el tema con ese id.
+def random_hue(seed: int) -> float:
+    """Tono pseudoaleatorio (0-360) determinado por ``seed``."""
+    return random.Random(seed).uniform(0.0, 360.0)
 
-    Para :data:`RANDOM_THEME_ID` construye un tema al vuelo con el tono que
-    corresponde a ``seed``. Si el id no existe devuelve el tema por defecto.
+
+def random_normal(seed: int | None = None) -> Theme:
+    """Tema de color normal con tono al azar. Es el tema con el que arranca la app."""
+    seed = new_seed() if seed is None else seed
+    return Theme(RANDOM_NORMAL_ID, "Color aleatorio", FAMILY_NORMAL, random_hue(seed), seed=seed)
+
+
+def random_pastel(seed: int | None = None) -> Theme:
+    """Tema pastel con tono al azar."""
+    seed = new_seed() if seed is None else seed
+    return Theme(RANDOM_PASTEL_ID, "Pastel aleatorio", FAMILY_PASTEL, random_hue(seed), seed=seed)
+
+
+def random_palette(seed: int | None = None) -> Theme:
+    """Paleta aleatoria con colores al azar (botón "Aleatorizar")."""
+    seed = new_seed() if seed is None else seed
+    return Theme(RANDOM_PALETTE_ID, "Paleta aleatoria", FAMILY_RANDOM, seed=seed)
+
+
+def find_theme(theme_id: str) -> Theme | None:
+    """Tema de los packs con ese id, o ``None`` si no existe."""
+    return next((t for t in THEMES if t.id == theme_id), None)
+
+
+# ---------------------------------------------------------------------------
+# Contraste (para los tests y para quien quiera comprobar un tema nuevo)
+# ---------------------------------------------------------------------------
+
+
+def relative_luminance(hex_color: str) -> float:
+    """Luminancia relativa WCAG de un color ``#rrggbb`` (0 = negro, 1 = blanco)."""
+
+    def channel(c: float) -> float:
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = (channel(int(hex_color[i : i + 2], 16) / 255) for i in (1, 3, 5))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    """Contraste WCAG entre dos colores: 1 (nada) a 21 (blanco sobre negro).
+
+    Se recomienda al menos 4,5 para texto normal y 3 para texto grande.
     """
-    if theme_id == RANDOM_THEME_ID:
-        return Theme(RANDOM_THEME_ID, "Pastel aleatorio", random_hue(seed))
-    for theme in THEMES:
-        if theme.id == theme_id:
-            return theme
-    return THEMES[0]
-
-
-def get_palette(theme_id: str, dark: bool, seed: int = 1) -> Palette:
-    """Atajo: paleta de un tema por id, en modo claro u oscuro."""
-    return get_theme(theme_id, seed).palette(dark)
+    la, lb = sorted((relative_luminance(a), relative_luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
 
 
 # ---------------------------------------------------------------------------

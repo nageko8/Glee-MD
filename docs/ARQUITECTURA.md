@@ -8,7 +8,7 @@ docstring inicial con los detalles.
 ```
                   ┌───────────────────────────── GleeApp (app.py) ─────────────────────────────┐
                   │ settings (Settings)   recent (RecentFiles)   menu_model (Gio.Menu)          │
-                  │ acciones app.*: theme, dark, random-again, about, quit                      │
+                  │ acciones app.*: themes, dark, about, quit     theme (Theme), dark (bool)    │
                   │ CssProvider con themes.gtk_css(paleta)   system_theme (SystemTheme)        │
                   └───────────────┬──────────────────────────────────────────────────────────────┘
                                   │ crea una o varias
@@ -67,15 +67,22 @@ no salta al principio con cada tecla.
 ### Cambiar tema o modo oscuro
 
 ```
-Ver → Temas → X   ─▶ acción app.theme (estado "s")  ─┐
-Ver → Modo oscuro  ─▶ acción app.dark (estado "b")   ─┼─▶ GleeApp.apply_theme()
-Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-application-prefer-dark-theme
-                                                            ├─ css_provider ← themes.gtk_css(paleta)
-                                                            ├─ cada ventana: apply_theme()
-                                                            │     ├─ editor.set_dark()
-                                                            │     └─ render()  (CSS de la vista)
-                                                            └─ settings.save()
+Ver → Temas… ─▶ app.themes ─▶ ThemesDialog (themes_dialog.py)
+                                 ├─ clic en tarjeta ─▶ solo cambia la vista previa del diálogo
+                                 ├─ Aleatorizar    ─▶ themes.random_palette() en la tarjeta "Aleatoria"
+                                 └─ Aplicar ─▶ GleeApp.theme = dialog.selected ─┐
+Ver → Modo oscuro ─▶ app.dark (estado "b") ─▶ GleeApp.dark ──────────────────────┼─▶ GleeApp.apply_theme()
+                                                                                │     ├─ gtk-application-prefer-dark-theme
+                                                                                │     ├─ css_provider ← themes.gtk_css(paleta)
+                                                                                │     └─ cada ventana: apply_theme()
+                                                                                │           ├─ editor.set_dark()
+                                                                                │           └─ render()  (CSS de la vista)
+Arranque ─▶ GleeApp.theme = themes.random_normal()  (color normal al azar) ─────┘
 ```
+
+La paleta activa es siempre `GleeApp.theme.palette(GleeApp.dark)`. Ni el tema
+ni el modo oscuro se guardan en `config.json`: cada arranque empieza con un
+color al azar y en el modo del sistema.
 
 **Modo oscuro al arrancar:** `GleeApp.dark` no se guarda en la configuración.
 Al arrancar se toma de `SystemTheme.is_dark()` (`system_theme.py`), que mira
@@ -112,7 +119,8 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`), `DEBOUNCE_MS` |
 | `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señal `open-file`) |
 | `renderer.py` | Markdown → HTML | `EXTENSIONS`, `render()` |
-| `themes.py`   | Paletas y CSS | `THEMES`, `palette_from_hue()`, `preview_css()`, `gtk_css()` |
+| `themes.py`   | Paletas, packs, aleatorios, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `readable()`, `gtk_css()` |
+| `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch`, `SAMPLE_MD` |
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` | `RecentFiles` |
 | `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
@@ -120,20 +128,26 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 
 ## Recetas
 
-### Añadir un tema pastel
+### Añadir un tema
 
-En `gleemd/themes.py`, añade una línea a `THEMES`:
+En `gleemd/themes.py`, añade una línea a `NORMAL_THEMES` (pack "Colores") o a
+`PASTEL_THEMES` (pack "Pastel"):
 
 ```python
-Theme("uva", "Uva", 285),   # id único, nombre visible, tono 0-360
+Theme("uva", "Uva", FAMILY_PASTEL, 285),                   # id, nombre, familia, tono 0-360
+Theme("pizarra", "Pizarra", FAMILY_NORMAL, 200, saturation=0.3),  # color apagado
 ```
 
-Aparece solo en Ver → Temas. Para ver los tonos, busca "rueda de color HSL":
+Aparece solo en el diálogo Ver → Temas…, con su muestra de colores. No hace
+falta preocuparse por la legibilidad: `readable()` ajusta los colores de texto
+hasta el contraste mínimo, y los tests lo comprueban en claro y en oscuro. Para ver los tonos, busca "rueda de color HSL":
 0 es rojo, 60 amarillo, 120 verde, 180 cian, 240 azul y 300 magenta.
 
 ### Cambiar el aspecto de todos los temas
 
-- Colores (luminosidad, saturación): `palette_from_hue()` en `themes.py`.
+- Colores (luminosidad, saturación): `palette_normal()`, `palette_pastel()` y
+  `palette_random()` en `themes.py`. Contraste mínimo: `MIN_CONTRAST_*`.
+- Texto de la vista previa del diálogo de temas: `SAMPLE_MD` en `themes_dialog.py`.
 - Tipografía, márgenes y ancho de lectura del documento: `preview_css()`.
 - Colores del panel y el editor: `gtk_css()`. Usa selectores con
   clases `pastel-*`; para depurar, lanza la app con
@@ -199,7 +213,7 @@ mano. Lista de comprobación rápida:
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
 2. `Ctrl+E`: aparecen el editor y la vista previa; al escribir se actualiza la vista sin saltar.
 3. Arrastra el borde del panel a la izquierda hasta cerrarlo; vuelve con ☰.
-4. Prueba Ver → Temas, Pastel aleatorio, "Generar otro" y Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
+4. Abre Ver → Temas…: los clics solo cambian la vista previa, Cancelar no cambia nada, Aplicar sí. Pulsa Aleatorizar varias veces. Prueba también Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
 5. Modifica, cierra la ventana: debe preguntar si guardar.
 6. Clic en "ver la arquitectura" en el ejemplo: abre este archivo.
 
