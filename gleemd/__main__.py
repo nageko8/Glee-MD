@@ -16,7 +16,7 @@ def main() -> int:
         print(
             "gleemd: faltan dependencias de GTK.\n"
             "Instálalas con:\n"
-            "  sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 "
+            "  sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 "
             "gir1.2-gtksource-4 python3-markdown python3-pygments\n"
             f"Detalle: {exc}",
             file=sys.stderr,

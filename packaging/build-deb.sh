@@ -47,7 +47,7 @@ Version: $VERSION
 Section: editors
 Priority: optional
 Architecture: all
-Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, gir1.2-gtksource-4, python3-markdown, python3-pygments
+Depends: python3 (>= 3.9), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, gir1.2-gtksource-4, python3-markdown, python3-pygments
 Conflicts: pastelmd
 Replaces: pastelmd
 Installed-Size: $SIZE
