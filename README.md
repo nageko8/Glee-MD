@@ -54,6 +54,28 @@ del sistema.
 - Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana
   y el panel, y los enlaces a otros `.md` se abren dentro de la app.
 
+## Capturas
+
+**Modo lectura** con el panel de recientes abierto (tema Azul):
+
+![Modo lectura con el panel de recientes](docs/screenshots/lectura.png)
+
+**Modo edición** (`Ctrl+E`): editor con resaltado a la izquierda y vista previa en directo a la derecha (tema Lavanda):
+
+![Modo edición con vista previa](docs/screenshots/edicion.png)
+
+**Ventana de temas** (**Ver → Temas…**, `Ctrl+T`): tarjetas de colores y pasteles, con vista previa del tema elegido:
+
+![Diálogo de temas](docs/screenshots/temas.png)
+
+**Modo oscuro** (`Ctrl+Shift+D`) con el tema pastel Lavanda:
+
+![Modo oscuro](docs/screenshots/oscuro.png)
+
+**Panel cerrado** (botón ☰ o `F9`): el documento ocupa todo el ancho:
+
+![Panel de recientes cerrado](docs/screenshots/panel-cerrado.png)
+
 ## Instalación
 
 ### Opción 1: paquete .deb (recomendado)
@@ -85,7 +107,7 @@ Para desinstalarlo: `sudo apt remove gleemd`.
 ### Opción 2: ejecutar desde el código, sin instalar
 
 ```sh
-sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
                  gir1.2-gtksource-4 python3-markdown python3-pygments
 ./run.sh                      # o: ./run.sh docs/ejemplo.md
 ```
