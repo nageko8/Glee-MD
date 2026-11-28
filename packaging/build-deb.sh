@@ -51,6 +51,7 @@ License: GPL-3+
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in "/usr/share/common-licenses/GPL-3".
 EOF
+chmod 644 "$BUILD/usr/share/doc/gleemd/copyright"
 
 cat > "$BUILD/usr/bin/gleemd" <<'EOF'
 #!/bin/sh
