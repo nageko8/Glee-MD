@@ -1,1 +1,117 @@
-# scaling-octo-broccoli
+# Pastel MD
+
+Lector y editor de **Markdown** para escritorios Linux basados en Debian
+(Debian, Ubuntu, Linux Mint, MX…), con **temas pastel**, modo claro/oscuro y
+un panel lateral de archivos recientes.
+
+Está hecho con **GTK 3**, el mismo toolkit que XFCE, MATE y Cinnamon, así que
+la ventana usa el **marco nativo** de tu gestor de ventanas (xfwm4 en XFCE),
+igual que LibreOffice o Mousepad, y los diálogos de Abrir y Guardar son los
+del sistema.
+
+## Funciones
+
+- **Modo lectura** por defecto, con el Markdown renderizado: tablas, código
+  resaltado, notas al pie, imágenes relativas e índice con `[TOC]`.
+- **Modo edición** (**Editar → Modo edición** o `Ctrl+E`): editor con resaltado de
+  sintaxis a la izquierda y vista previa en directo a la derecha.
+- **Menú superior nativo**: Archivo (nuevo, abrir, guardar, guardar como,
+  cerrar), Editar (modo edición, deshacer, rehacer, buscar), Ver (panel,
+  oscuro, temas) y Ayuda.
+- **Panel de recientes** al estilo de ChatGPT web:
+  - el botón **☰** de la esquina superior izquierda lo abre y lo cierra;
+  - arrastrando su borde puedes cambiarle el ancho;
+  - si lo arrastras hasta casi cerrarlo, se cierra del todo;
+  - para volver a abrirlo, pulsa ☰ (o `F9`).
+- **Temas pastel**: Lavanda, Menta, Melocotón, Cielo, Rosa, Limón y **Pastel
+  aleatorio**. "Generar otro pastel aleatorio" cambia el color.
+- **Claro/oscuro**: arranca en el modo de tu sistema (tema GTK oscuro o claro)
+  y lo sigue si lo cambias. **Ver → Modo oscuro** (`Ctrl+Shift+D`) lo cambia
+  solo para la sesión actual. Cada tema tiene sus dos variantes.
+- Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana,
+  el tema y el panel, y los enlaces a otros `.md` se abren dentro de la app.
+
+## Instalación
+
+### Opción 1: paquete .deb (recomendado)
+
+```sh
+git clone https://github.com/nageko8/scaling-octo-broccoli.git
+cd scaling-octo-broccoli
+packaging/build-deb.sh
+sudo apt install ./dist/pastelmd_0.1.0_all.deb
+```
+
+`apt` instala también las dependencias. Después tendrás **Pastel MD** en el
+menú de aplicaciones (Oficina / Accesorios), y podrás usar "Abrir con" sobre
+cualquier `.md` en Thunar o ejecutar `pastelmd archivo.md`.
+
+Para desinstalarlo: `sudo apt remove pastelmd`.
+
+### Opción 2: ejecutar desde el código, sin instalar
+
+```sh
+sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 \
+                 gir1.2-gtksource-4 python3-markdown python3-pygments
+./run.sh                      # o: ./run.sh docs/ejemplo.md
+```
+
+> En distros antiguas sin `gir1.2-webkit2-4.1` (Debian 11, Ubuntu 20.04)
+> usa `gir1.2-webkit2-4.0`; la app detecta cuál hay instalada.
+
+## Atajos de teclado
+
+| Acción                     | Atajo                       |
+|----------------------------|-----------------------------|
+| Nuevo                      | `Ctrl+N`                    |
+| Abrir                      | `Ctrl+O`                    |
+| Guardar                    | `Ctrl+S`                    |
+| Guardar como               | `Ctrl+Shift+S`              |
+| Cerrar documento           | `Ctrl+W`                    |
+| Modo lectura / edición     | `Ctrl+E`                    |
+| Deshacer / Rehacer         | `Ctrl+Z` / `Ctrl+Shift+Z`   |
+| Buscar (siguiente/anterior)| `Ctrl+F` (`Ctrl+G` / `Ctrl+Shift+G`) |
+| Panel de recientes         | `F9`                        |
+| Modo oscuro                | `Ctrl+Shift+D`              |
+| Salir                      | `Ctrl+Q`                    |
+
+## Dónde guarda sus datos
+
+| Qué              | Ruta                                      |
+|------------------|-------------------------------------------|
+| Configuración    | `~/.config/pastelmd/config.json`          |
+| Recientes        | `~/.local/state/pastelmd/recent.json`     |
+
+Son JSON legibles. Si algo se rompe, bórralos con la app cerrada y vuelve a
+empezar con los valores por defecto.
+
+## Desarrollo
+
+- Arquitectura, flujo de datos y recetas para modificar la app:
+  **[docs/ARQUITECTURA.md](docs/ARQUITECTURA.md)**.
+- Pruebas de la lógica sin interfaz: `sudo apt install python3-pytest` y
+  después `python3 -m pytest tests/`.
+- Cada módulo de `pastelmd/` empieza con un docstring que explica qué hace.
+
+```
+pastelmd/
+  app.py        aplicación: menú, atajos, temas, instancia única
+  window.py     ventana: menú, panel, modos, abrir/guardar
+  sidebar.py    panel de recientes
+  viewer.py     vista de lectura (WebKit)
+  editor.py     editor (GtkSourceView)
+  renderer.py   Markdown → HTML           (sin GTK)
+  themes.py     paletas pastel y CSS      (sin GTK)
+  settings.py   configuración JSON        (sin GTK)
+  recent.py     lista de recientes        (sin GTK)
+  system_theme.py  detecta el modo claro/oscuro del sistema
+  gtk_deps.py   versiones de GTK/WebKit/GtkSourceView
+data/           lanzador .desktop e icono
+packaging/      script para crear el .deb
+tests/          pruebas con pytest
+docs/           arquitectura y documento de ejemplo
+```
+
+## Licencia
+
+MIT.
