@@ -1,15 +1,15 @@
 [Desktop Entry]
 Type=Application
-Name=Pastel MD
+Name=Glee MD
 GenericName=Lector de Markdown
 GenericName[en]=Markdown Reader
 Comment=Lee y escribe archivos Markdown con temas pastel
 Comment[en]=Read and write Markdown files with pastel themes
-Exec=pastelmd %F
-Icon=pastelmd
+Exec=gleemd %F
+Icon=gleemd
 Terminal=false
 Categories=Office;TextEditor;Utility;GTK;
 MimeType=text/markdown;text/x-markdown;
 Keywords=markdown;md;editor;lector;notas;
 StartupNotify=true
-StartupWMClass=pastelmd
+StartupWMClass=gleemd

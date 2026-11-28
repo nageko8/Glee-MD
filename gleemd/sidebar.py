@@ -4,7 +4,7 @@ Solo muestra la lista; no sabe nada de abrir archivos ni de configuración.
 Comunica lo que hace el usuario con señales, y la ventana decide qué hacer.
 
 La apertura, el cierre y el arrastre del panel los gestiona
-:class:`pastelmd.window.MainWindow`, porque dependen del ``Gtk.Paned`` que lo
+:class:`gleemd.window.MainWindow`, porque dependen del ``Gtk.Paned`` que lo
 contiene.
 """
 

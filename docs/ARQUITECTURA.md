@@ -1,4 +1,4 @@
-# Arquitectura de Pastel MD
+# Arquitectura de Glee MD
 
 Guía para entender el código y modificarlo. Cada módulo tiene además un
 docstring inicial con los detalles.
@@ -6,7 +6,7 @@ docstring inicial con los detalles.
 ## Visión general
 
 ```
-                  ┌───────────────────────────── PastelApp (app.py) ─────────────────────────────┐
+                  ┌───────────────────────────── GleeApp (app.py) ─────────────────────────────┐
                   │ settings (Settings)   recent (RecentFiles)   menu_model (Gio.Menu)          │
                   │ acciones app.*: theme, dark, random-again, about, quit                      │
                   │ CssProvider con themes.gtk_css(paleta)   system_theme (SystemTheme)        │
@@ -36,7 +36,7 @@ coordina lo que es común a todas las ventanas.
 ### Abrir un archivo
 
 ```
-Archivo → Abrir… / clic en reciente / enlace a .md / "pastelmd x.md"
+Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
   └─▶ MainWindow.request_open(path)      (pregunta si hay cambios: confirm_discard)
         └─▶ MainWindow.open_file(path)
               ├─ editor.set_text(texto)   (sin historial de deshacer, "no modificado")
@@ -46,7 +46,7 @@ Archivo → Abrir… / clic en reciente / enlace a .md / "pastelmd x.md"
                                                              └─▶ cada ventana: refresh_sidebar()
 ```
 
-Desde la línea de comandos o "Abrir con", GTK llama a `PastelApp.do_open`,
+Desde la línea de comandos o "Abrir con", GTK llama a `GleeApp.do_open`,
 que usa una ventana vacía o crea otra.
 
 ### Escribir en modo edición
@@ -68,7 +68,7 @@ no salta al principio con cada tecla.
 
 ```
 Ver → Temas → X   ─▶ acción app.theme (estado "s")  ─┐
-Ver → Modo oscuro  ─▶ acción app.dark (estado "b")   ─┼─▶ PastelApp.apply_theme()
+Ver → Modo oscuro  ─▶ acción app.dark (estado "b")   ─┼─▶ GleeApp.apply_theme()
 Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-application-prefer-dark-theme
                                                             ├─ css_provider ← themes.gtk_css(paleta)
                                                             ├─ cada ventana: apply_theme()
@@ -77,13 +77,13 @@ Generar otro       ─▶ app.random-again (nueva semilla)┘     ├─ gtk-app
                                                             └─ settings.save()
 ```
 
-**Modo oscuro al arrancar:** `PastelApp.dark` no se guarda en la configuración.
+**Modo oscuro al arrancar:** `GleeApp.dark` no se guarda en la configuración.
 Al arrancar se toma de `SystemTheme.is_dark()` (`system_theme.py`), que mira
 si el tema GTK del sistema es oscuro midiendo la luminancia de su color de
 fondo, y como segunda opción el portal `org.freedesktop.appearance`. Si el
 sistema cambia de modo con la app abierta, `SystemTheme` emite `changed` y la
 app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
-(`PastelApp._on_system_dark_changed`).
+(`GleeApp._on_system_dark_changed`).
 
 ### Panel lateral
 
@@ -106,7 +106,7 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `__init__.py` | Versión y nombres | `__version__`, `APP_ID`, `APP_SLUG` |
 | `__main__.py` | Arranque y mensaje si faltan librerías | `main()` |
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
-| `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `PastelApp.apply_theme()` |
+| `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
 | `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `WELCOME_MD`, `COLLAPSE_THRESHOLD` |
 | `sidebar.py`  | Lista de recientes | `Sidebar` (señales `file-activated`, `file-removed`, `clear-requested`) |
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`), `DEBOUNCE_MS` |
@@ -116,12 +116,13 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` | `RecentFiles` |
 | `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
+| `legacy.py`   | Copia config y recientes de `pastelmd` (nombre antiguo) | `migrate()` |
 
 ## Recetas
 
 ### Añadir un tema pastel
 
-En `pastelmd/themes.py`, añade una línea a `THEMES`:
+En `gleemd/themes.py`, añade una línea a `THEMES`:
 
 ```python
 Theme("uva", "Uva", 285),   # id único, nombre visible, tono 0-360
@@ -146,7 +147,7 @@ Aparece solo en Ver → Temas. Para ver los tonos, busca "rueda de color HSL":
 
 1. Crea la acción. Si depende del documento, va en
    `MainWindow._create_actions()` (`win.*`); si es global, en
-   `PastelApp._create_actions()` (`app.*`).
+   `GleeApp._create_actions()` (`app.*`).
    ```python
    "word-count": self._on_word_count,
    ```
@@ -204,6 +205,6 @@ mano. Lista de comprobación rápida:
 
 ## Empaquetado
 
-`packaging/build-deb.sh` crea `dist/pastelmd_<versión>_all.deb` con
-`dpkg-deb`. La versión se lee de `pastelmd/__init__.py`, así que para publicar
+`packaging/build-deb.sh` crea `dist/gleemd_<versión>_all.deb` con
+`dpkg-deb`. La versión se lee de `gleemd/__init__.py`, así que para publicar
 una versión nueva basta con cambiar `__version__` y volver a ejecutar el script.

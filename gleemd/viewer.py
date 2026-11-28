@@ -2,7 +2,7 @@
 
 Responsabilidades:
 
-* Cargar el HTML que genera :mod:`pastelmd.renderer`, con la carpeta del
+* Cargar el HTML que genera :mod:`gleemd.renderer`, con la carpeta del
   archivo como ``base_uri`` para que las imágenes relativas
   (``![](img/foto.png)``) se vean.
 * Recordar la posición del scroll para que re-renderizar (al escribir en
@@ -135,7 +135,7 @@ class Viewer(Gtk.ScrolledWindow):
         try:
             Gtk.show_uri_on_window(self.get_toplevel(), uri, Gtk.get_current_event_time())
         except Exception as exc:  # noqa: BLE001 - mostrar el error es suficiente
-            print(f"pastelmd: no se pudo abrir {uri}: {exc}")
+            print(f"gleemd: no se pudo abrir {uri}: {exc}")
 
     def _on_context_menu(self, _webview, menu, _event, _hit) -> bool:
         """Deja solo las entradas útiles del menú contextual (copiar, etc.).

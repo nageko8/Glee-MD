@@ -1,7 +1,7 @@
-"""Lista de archivos recientes propia de Pastel MD.
+"""Lista de archivos recientes propia de Glee MD.
 
-Se guarda en ``$XDG_STATE_HOME/pastelmd/recent.json``, normalmente
-``~/.local/state/pastelmd/recent.json``: una lista JSON de rutas absolutas,
+Se guarda en ``$XDG_STATE_HOME/gleemd/recent.json``, normalmente
+``~/.local/state/gleemd/recent.json``: una lista JSON de rutas absolutas,
 de la más reciente a la más antigua.
 
 Por qué una lista propia y no solo ``Gtk.RecentManager``: el gestor del

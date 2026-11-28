@@ -1,7 +1,7 @@
 """Configuración persistente del usuario (JSON).
 
-Ubicación: ``$XDG_CONFIG_HOME/pastelmd/config.json``, que normalmente es
-``~/.config/pastelmd/config.json``.
+Ubicación: ``$XDG_CONFIG_HOME/gleemd/config.json``, que normalmente es
+``~/.config/gleemd/config.json``.
 
 El archivo es JSON plano y se puede editar a mano con la aplicación cerrada.
 Si está corrupto o le faltan claves, se usan los valores por defecto de

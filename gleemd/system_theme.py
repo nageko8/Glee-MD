@@ -1,6 +1,6 @@
 """Detecta si el escritorio usa modo oscuro y avisa cuando cambia.
 
-Pastel MD arranca siempre en el modo (claro u oscuro) del sistema. El usuario
+Glee MD arranca siempre en el modo (claro u oscuro) del sistema. El usuario
 puede cambiarlo en Ver → Modo oscuro, pero eso solo dura la sesión.
 
 Cómo se decide

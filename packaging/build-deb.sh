@@ -1,55 +1,57 @@
 #!/bin/sh
-# Construye un paquete .deb de Pastel MD con dpkg-deb (no hace falta debhelper).
+# Construye un paquete .deb de Glee MD con dpkg-deb (no hace falta debhelper).
 #
 # Uso:    packaging/build-deb.sh
-# Salida: dist/pastelmd_<versión>_all.deb
-# Instalar: sudo apt install ./dist/pastelmd_<versión>_all.deb
+# Salida: dist/gleemd_<versión>_all.deb
+# Instalar: sudo apt install ./dist/gleemd_<versión>_all.deb
 #   (apt instala también las dependencias; "dpkg -i" no lo hace).
 #
 # Qué instala:
-#   /usr/lib/pastelmd/pastelmd/*.py                  código Python
-#   /usr/bin/pastelmd                                lanzador
-#   /usr/share/applications/pastelmd.desktop         entrada del menú (asociada a .md)
-#   /usr/share/icons/hicolor/scalable/apps/pastelmd.svg
-#   /usr/share/doc/pastelmd/                          README y arquitectura
+#   /usr/lib/gleemd/gleemd/*.py                  código Python
+#   /usr/bin/gleemd                                lanzador
+#   /usr/share/applications/gleemd.desktop         entrada del menú (asociada a .md)
+#   /usr/share/icons/hicolor/scalable/apps/gleemd.svg
+#   /usr/share/doc/gleemd/                          README y arquitectura
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/pastelmd/__init__.py")"
-PKG="pastelmd_${VERSION}_all"
+VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/gleemd/__init__.py")"
+PKG="gleemd_${VERSION}_all"
 BUILD="$ROOT/build/$PKG"
 DIST="$ROOT/dist"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/DEBIAN" \
-         "$BUILD/usr/lib/pastelmd/pastelmd" \
+         "$BUILD/usr/lib/gleemd/gleemd" \
          "$BUILD/usr/bin" \
          "$BUILD/usr/share/applications" \
          "$BUILD/usr/share/icons/hicolor/scalable/apps" \
-         "$BUILD/usr/share/doc/pastelmd" \
+         "$BUILD/usr/share/doc/gleemd" \
          "$DIST"
 
-install -m 644 "$ROOT"/pastelmd/*.py "$BUILD/usr/lib/pastelmd/pastelmd/"
-install -m 644 "$ROOT/data/pastelmd.desktop" "$BUILD/usr/share/applications/"
-install -m 644 "$ROOT/data/pastelmd.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/"
-install -m 644 "$ROOT/README.md" "$ROOT/docs/ARQUITECTURA.md" "$BUILD/usr/share/doc/pastelmd/"
+install -m 644 "$ROOT"/gleemd/*.py "$BUILD/usr/lib/gleemd/gleemd/"
+install -m 644 "$ROOT/data/gleemd.desktop" "$BUILD/usr/share/applications/"
+install -m 644 "$ROOT/data/gleemd.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/"
+install -m 644 "$ROOT/README.md" "$ROOT/docs/ARQUITECTURA.md" "$BUILD/usr/share/doc/gleemd/"
 
-cat > "$BUILD/usr/bin/pastelmd" <<'EOF'
+cat > "$BUILD/usr/bin/gleemd" <<'EOF'
 #!/bin/sh
-PYTHONPATH=/usr/lib/pastelmd${PYTHONPATH:+:$PYTHONPATH} exec python3 -m pastelmd "$@"
+PYTHONPATH=/usr/lib/gleemd${PYTHONPATH:+:$PYTHONPATH} exec python3 -m gleemd "$@"
 EOF
-chmod 755 "$BUILD/usr/bin/pastelmd"
+chmod 755 "$BUILD/usr/bin/gleemd"
 
 SIZE="$(du -sk "$BUILD/usr" | cut -f1)"
 cat > "$BUILD/DEBIAN/control" <<EOF
-Package: pastelmd
+Package: gleemd
 Version: $VERSION
 Section: editors
 Priority: optional
 Architecture: all
 Depends: python3 (>= 3.9), python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, gir1.2-gtksource-4, python3-markdown, python3-pygments
+Conflicts: pastelmd
+Replaces: pastelmd
 Installed-Size: $SIZE
-Maintainer: Pastel MD <pastelmd@localhost>
+Maintainer: Glee MD <gleemd@localhost>
 Description: Lector y editor de Markdown con temas pastel
  Aplicación GTK 3 nativa para leer y escribir archivos Markdown, con
  modo lectura y modo edición con vista previa, panel de recientes,

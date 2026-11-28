@@ -1,4 +1,4 @@
-"""Hace importable el paquete ``pastelmd`` desde la raíz del repo al ejecutar pytest."""
+"""Hace importable el paquete ``gleemd`` desde la raíz del repo al ejecutar pytest."""
 
 import os
 import sys
