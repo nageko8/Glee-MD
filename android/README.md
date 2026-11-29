@@ -7,8 +7,9 @@ panel lateral con recientes y carpetas, búsqueda y **seguir donde lo dejaste**.
 
 ## Cómo se usa
 
-- **Panel lateral**: desliza desde el borde izquierdo, o pulsa ☰ (barra
-  superior) o «Panel» (dock). Arriba están los recientes y debajo las carpetas.
+- **Panel lateral**: pulsa ☰ (barra superior) o «Panel» (dock), o desliza
+  desde el borde izquierdo mientras el dock está a la vista (leyendo con el dock
+  oculto no se abre, para no estorbar al desplazarse). Arriba están los recientes y debajo las carpetas.
   Mantén pulsada una entrada para quitarla.
 - **Dock**: en lectura, **un toque sobre el documento** muestra u oculta el dock
   de cristal con las opciones del menú de escritorio. «Más» lo amplía con

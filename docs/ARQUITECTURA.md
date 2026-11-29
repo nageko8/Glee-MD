@@ -352,7 +352,7 @@ Lista de comprobación en Android (con el APK del CI):
 
 1. Primera vez: bienvenida con Crear / Abrir carpeta / Abrir archivo.
 2. Abrir carpeta: aparece en el panel; un toque pliega/despliega y abre archivos. Mantener pulsada la raíz → Quitar del panel.
-3. Un toque en el documento muestra u oculta el dock; desplazarse lo oculta. «Más» amplía el dock.
+3. Un toque en el documento muestra u oculta el dock; desplazarse lo oculta. «Más» amplía el dock. Con el dock oculto, desplazarse (también en diagonal) no abre el panel ni se corta; con el dock a la vista, deslizar desde el borde izquierdo sí lo abre.
 4. Editar: el resaltado, deshacer/rehacer, vista previa (selector en móvil; lado a lado en horizontal o tableta), Guardar y Guardar como.
 5. Temas: tocar tarjetas, Aleatorizar, Guardar…, Editar… (Claro/Oscuro, aviso de contraste), Importar y Exportar (mantener pulsada). Color del sistema en Android 12+. Modo oscuro.
 6. Seguir donde lo dejé: bajar en un documento, abrir otro y volver; cerrar la app del todo y reabrirla. También el cursor en edición.
