@@ -1,4 +1,4 @@
-"""Pruebas de la lógica sin interfaz: temas, paletas, renderizado, configuración, recientes y carpetas.
+"""Pruebas de la lógica sin interfaz: temas, paletas, renderizado, configuración, recientes, posiciones y carpetas.
 
 Ejecutar desde la raíz del repo:  python3 -m pytest tests/
 """
@@ -9,6 +9,7 @@ import json
 import pytest
 
 from gleemd import renderer, themes
+from gleemd.positions import PositionStore
 from gleemd.recent import RecentFiles
 from gleemd.settings import Settings
 
@@ -387,3 +388,48 @@ def test_settings_remembers_theme(tmp_path):
     Settings(theme=themes.theme_to_dict(custom)).save(path)
     restored = themes.theme_from_dict(Settings.load(path).theme)
     assert restored.palette(False) == custom.palette(False)
+
+
+# ----------------------------------------------------------------- posiciones
+
+
+def test_positions_roundtrip(tmp_path):
+    path = tmp_path / "positions.json"
+    store = PositionStore(path)
+    assert store.get("/tmp/a.md") is None
+    store.set("/tmp/a.md", scroll=420.5, cursor=33)
+    store.set("/tmp/a.md", cursor=40)  # El scroll se conserva.
+    again = PositionStore(path).get("/tmp/a.md")
+    assert again is not None
+    assert (again.scroll, again.cursor) == (420.5, 40)
+    store.forget("/tmp/a.md")
+    assert PositionStore(path).get("/tmp/a.md") is None
+
+
+def test_positions_keeps_most_recent(tmp_path, monkeypatch):
+    import gleemd.positions as positions
+
+    clock = iter(range(1000))
+    monkeypatch.setattr(positions.time, "time", lambda: float(next(clock)))
+    store = PositionStore(tmp_path / "p.json", max_items=3)
+    for name in "abcde":
+        store.set(f"/tmp/{name}.md", scroll=1.0)
+    kept = sorted(PositionStore(tmp_path / "p.json").items)
+    assert kept == ["/tmp/c.md", "/tmp/d.md", "/tmp/e.md"]
+
+
+def test_positions_tolerates_bad_files(tmp_path):
+    path = tmp_path / "positions.json"
+    path.write_text("{roto", encoding="utf-8")
+    assert PositionStore(path).items == {}
+    path.write_text(json.dumps([1, 2]), encoding="utf-8")
+    assert PositionStore(path).items == {}
+    path.write_text(json.dumps({
+        "/ok.md": {"scroll": 10, "cursor": 2, "t": 1},
+        "/raro.md": {"scroll": "mucho"},
+        "/bool.md": {"scroll": True},
+        "/no-dict.md": 5,
+    }), encoding="utf-8")
+    store = PositionStore(path)
+    assert list(store.items) == ["/ok.md"]
+    assert store.get("/ok.md").scroll == 10.0

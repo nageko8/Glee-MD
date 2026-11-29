@@ -1,7 +1,9 @@
 """Editor de texto Markdown basado en GtkSourceView 4.
 
 Ofrece resaltado de sintaxis, números de línea, resaltado de la línea
-actual, deshacer/rehacer y búsqueda. La ventana lo muestra a la izquierda de
+actual, deshacer/rehacer, búsqueda y leer o fijar la posición del cursor
+(:meth:`Editor.get_cursor_offset`, :meth:`Editor.set_cursor_offset`), que la
+ventana guarda por archivo con :mod:`gleemd.positions`. La ventana lo muestra a la izquierda de
 la vista previa en modo edición.
 
 Señal ``content-changed``
@@ -117,6 +119,33 @@ class Editor(Gtk.ScrolledWindow):
     def focus(self) -> None:
         """Pone el foco del teclado en el editor."""
         self.view.grab_focus()
+
+    # -------------------------------------------------------------- cursor
+
+    def get_cursor_offset(self) -> int:
+        """Posición del cursor, en caracteres desde el principio del texto."""
+        return self.buffer.get_iter_at_mark(self.buffer.get_insert()).get_offset()
+
+    def set_cursor_offset(self, offset: int) -> None:
+        """Pone el cursor en ``offset`` (se recorta al largo del texto) y lo deja a la vista.
+
+        Lo usa la ventana al reabrir un archivo para volver a donde se dejó.
+        """
+        offset = max(0, min(int(offset), self.buffer.get_char_count()))
+        self.buffer.place_cursor(self.buffer.get_iter_at_offset(offset))
+        self.scroll_to_cursor()
+
+    def scroll_to_cursor(self) -> None:
+        """Desplaza el editor hasta el cursor.
+
+        Se hace en ``idle``: si el editor acaba de mostrarse aún no tiene
+        tamaño y ``scroll_to_mark`` no haría nada.
+        """
+        def scroll() -> bool:
+            self.view.scroll_to_mark(self.buffer.get_insert(), 0.2, False, 0, 0)
+            return GLib.SOURCE_REMOVE
+
+        GLib.idle_add(scroll)
 
     # ---------------------------------------------------------------- tema
 

@@ -6,7 +6,10 @@ Responsabilidades:
   archivo como ``base_uri`` para que las imágenes relativas
   (``![](img/foto.png)``) se vean.
 * Recordar la posición del scroll para que re-renderizar (al escribir en
-  modo edición o al cambiar de tema) no te devuelva arriba del todo.
+  modo edición o al cambiar de tema) no te devuelva arriba del todo. Cada
+  cambio se emite con la señal ``scroll-changed``, y la ventana lo guarda por
+  archivo (:mod:`gleemd.positions`) para volver ahí al reabrirlo. Con
+  :meth:`Viewer.set_scroll` se fija la posición antes de cargar un documento.
 * Decidir qué pasa al pulsar un enlace:
 
   - ``#ancla`` dentro del mismo documento → se deja navegar.
@@ -35,10 +38,12 @@ class Viewer(Gtk.ScrolledWindow):
 
     Señales:
         open-file(path: str): se ha pulsado un enlace a un archivo Markdown local.
+        scroll-changed(y: float): el usuario ha desplazado el documento.
     """
 
     __gsignals__ = {
         "open-file": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "scroll-changed": (GObject.SignalFlags.RUN_FIRST, None, (float,)),
     }
 
     def __init__(self):
@@ -96,14 +101,24 @@ class Viewer(Gtk.ScrolledWindow):
         """Olvida la posición del scroll (el próximo documento empieza arriba)."""
         self._scroll_y = 0.0
 
+    def set_scroll(self, y: float) -> None:
+        """Fija la posición con la que se cargará el próximo documento.
+
+        La ventana la usa al reabrir un archivo, con la posición guardada.
+        """
+        self._scroll_y = max(0.0, float(y))
+
     def _on_scroll_message(self, _manager, message) -> None:
         # En WebKit2GTK 4.x llega un JavascriptResult; en versiones nuevas
         # llega directamente un JavaScriptCore.Value. Soportamos ambos.
         value = message.get_js_value() if hasattr(message, "get_js_value") else message
         try:
-            self._scroll_y = float(value.to_double())
+            y = float(value.to_double())
         except (TypeError, ValueError):
-            pass
+            return
+        if y != self._scroll_y:
+            self._scroll_y = y
+            self.emit("scroll-changed", y)
 
     # ----------------------------------------------------------- navegación
 

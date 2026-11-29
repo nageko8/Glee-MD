@@ -10,7 +10,10 @@ flujos y las recetas habituales.
   interfaz, commits, PRs y notas de release.
 - Cada módulo empieza con un docstring que explica qué hace; mantenlo al día.
 - Los módulos de lógica (`themes`, `palettes`, `renderer`, `settings`,
-  `recent`, `folders`) **no importan GTK**: así se prueban con pytest.
+  `recent`, `folders`, `positions`) **no importan GTK**: así se prueban con pytest.
+- App Android en `android/` (Kotlin + Compose + Material 3). La lógica sin
+  Android va en `android/core` (se prueba con `gradle -p android/core test`).
+  Un tema nuevo se añade en `themes.py` **y** en `Themes.kt`.
 - Los widgets no conocen la ventana ni la app: emiten señales.
 - Al añadir una función, actualiza también `README.md` y `docs/ARQUITECTURA.md`
   (tabla de módulos, flujos y lista de comprobación manual).
@@ -34,3 +37,5 @@ flujos y las recetas habituales.
 - Ejecutar desde el código: `./run.sh [archivo.md | carpeta]`. Si Glee MD ya
   está abierto, los archivos van a esa instancia (es de instancia única).
 - Paquete: `packaging/build-deb.sh` → `dist/gleemd_<versión>_all.deb`.
+- Android: este entorno no tiene el SDK. El workflow `.github/workflows/android.yml`
+  compila, pasa los tests y deja el APK como artefacto.

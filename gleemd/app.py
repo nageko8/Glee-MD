@@ -12,6 +12,7 @@ Qué vive en la aplicación (compartido por todas las ventanas):
 
 * ``settings``: :class:`gleemd.settings.Settings`.
 * ``recent``: :class:`gleemd.recent.RecentFiles`.
+* ``positions``: :class:`gleemd.positions.PositionStore` (dónde se quedó cada archivo).
 * ``palettes``: :class:`gleemd.palettes.PaletteStore` («Mis paletas», un JSON por paleta).
 * El tema (``self.theme``, se recuerda en ``settings.theme``) y el modo oscuro (``self.dark``): acciones
   ``app.themes`` (abre :class:`gleemd.themes_dialog.ThemesDialog`) y ``app.dark``, y
@@ -31,6 +32,7 @@ from . import APP_ID, APP_NAME, APP_SLUG, __version__, legacy, themes
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .folders import Node, scan_markdown_tree
 from .palettes import PaletteStore
+from .positions import PositionStore
 from .recent import RecentFiles, default_folders_path
 from .settings import Settings
 from .system_theme import SystemTheme
@@ -130,6 +132,8 @@ class GleeApp(Gtk.Application):
         self.recent: RecentFiles | None = None
         #: Carpetas importadas en el panel lateral (la última abierta, primera).
         self.folders: RecentFiles | None = None
+        #: Posición de lectura y cursor de cada archivo (positions.json).
+        self.positions: PositionStore | None = None
         #: Árboles de Markdown ya escaneados, por carpeta (ver rescan_folders).
         self._trees: dict[str, Node] = {}
         self.menu_model: Gio.Menu | None = None
@@ -159,6 +163,7 @@ class GleeApp(Gtk.Application):
             self.theme = saved_theme
         self.recent = RecentFiles()
         self.folders = RecentFiles(default_folders_path(), max_items=10)
+        self.positions = PositionStore()
         self._scan_all()
         self.menu_model = build_menu_model()
 
@@ -227,6 +232,9 @@ class GleeApp(Gtk.Application):
             window.present()
 
     def do_shutdown(self) -> None:
+        for window in self.get_windows():
+            if isinstance(window, MainWindow):
+                window.save_position()
         self.save_settings()
         Gtk.Application.do_shutdown(self)
 

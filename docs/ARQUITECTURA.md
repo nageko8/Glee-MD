@@ -8,6 +8,7 @@ docstring inicial con los detalles.
 ```
                   ┌───────────────────────────── GleeApp (app.py) ─────────────────────────────┐
                   │ settings (Settings)   recent (RecentFiles)   menu_model (Gio.Menu)          │
+                  │ positions (PositionStore → positions.json: scroll + cursor por archivo)     │
                   │ folders (RecentFiles → folders.json)   _trees (folders.Node por carpeta)    │
                   │ acciones app.*: themes, dark, about, quit     theme (Theme), dark (bool)    │
                   │ CssProvider con themes.gtk_css(paleta)   system_theme (SystemTheme)        │
@@ -25,7 +26,7 @@ docstring inicial con los detalles.
                   │  └───────────────────────────────────────────────────────────────────┘       │
                   └───────────────────────────────────────────────────────────────────────────────┘
 
-   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py · folders.py
+   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py · folders.py · positions.py
 ```
 
 **Regla de dependencias:** los módulos sin GTK no importan nada de GTK, y los
@@ -41,9 +42,11 @@ coordina lo que es común a todas las ventanas.
 Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
   └─▶ MainWindow.request_open(path)      (pregunta si hay cambios: confirm_discard)
         └─▶ MainWindow.open_file(path)
+              ├─ save_position()          (guarda dónde se quedó el archivo anterior)
               ├─ editor.set_text(texto)   (sin historial de deshacer, "no modificado")
+              ├─ app.positions.get(path) ─▶ viewer.set_scroll(y) + editor.set_cursor_offset(n)
               ├─ set_edit_mode(False)     (siempre abre en lectura)
-              ├─ render(keep_scroll=False)
+              ├─ render(keep_scroll=True) (el HTML lleva el scroll guardado)
               └─ _remember_recent(path) ─▶ app.recent.add ─▶ app.notify_recent_changed
                                                              └─▶ cada ventana: refresh_sidebar()
 ```
@@ -51,6 +54,21 @@ Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
 Desde la línea de comandos (`glee x.md`) o "Abrir con", GTK llama a
 `GleeApp.do_open`, que usa una ventana vacía o crea otra. Si la ruta es una
 carpeta (`glee notas/`), se añade al panel con `GleeApp.add_folder`.
+
+### Seguir donde lo dejé
+
+```
+scroll en la vista ─▶ Viewer "scroll-changed" ─▶ MainWindow._on_viewer_scrolled
+                                                  └─(1 s quieto)─▶ save_position()
+open_file (otro archivo) / new_document / save_as / Ctrl+W / cerrar ventana / do_shutdown
+  └─▶ save_position() ─▶ app.positions.set(ruta, viewer.scroll_y, editor.get_cursor_offset())
+```
+
+`PositionStore` (`positions.py`) guarda `{ruta: {scroll, cursor, t}}` en
+`$XDG_STATE_HOME/gleemd/positions.json` y se queda con los `MAX_ITEMS` (200)
+más recientes. Al entrar en edición, el editor se desplaza hasta el cursor
+(`Editor.scroll_to_cursor`). Los documentos sin guardar no tienen ruta y no
+se recuerdan.
 
 ### Arranque y bienvenida
 
@@ -176,9 +194,10 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `content_stack`, `COLLAPSE_THRESHOLD` |
 | `sidebar.py`  | Recientes y árbol de carpetas | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`…), `MAX_SIDEBAR_RECENTS` |
 | `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
+| `positions.py` | Scroll y cursor de cada archivo | `PositionStore` (`get`, `set`, `forget`), `MAX_ITEMS` |
 | `folders.py`  | Árbol de `.md` de una carpeta | `scan_markdown_tree()`, `Node`, `MARKDOWN_EXTENSIONS` |
-| `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`), `DEBOUNCE_MS` |
-| `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señal `open-file`) |
+| `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`; `get/set_cursor_offset`), `DEBOUNCE_MS` |
+| `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señales `open-file`, `scroll-changed`; `set_scroll`) |
 | `renderer.py` | Markdown → HTML | `EXTENSIONS`, `render()` |
 | `themes.py`   | Paletas, packs, aleatorios, paletas propias, JSON, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `to_custom()`, `theme_to/from_dict()`, `readable()`, `gtk_css()` |
 | `palettes.py` | Mis paletas: un JSON por paleta | `PaletteStore` (`load_all`, `save`, `delete`, `import_file`, `export`) |
@@ -270,7 +289,7 @@ se guarda sola. Accede a ella con `self.app.settings.campo` y llama a
 python3 -m pytest tests/
 ```
 
-Cubren `themes`, `renderer`, `settings`, `recent`, `folders` y `palettes`. La interfaz se prueba a
+Cubren `themes`, `renderer`, `settings`, `recent`, `folders`, `positions` y `palettes`. La interfaz se prueba a
 mano. Lista de comprobación rápida:
 
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
@@ -278,11 +297,59 @@ mano. Lista de comprobación rápida:
 3. Arrastra el borde del panel a la izquierda hasta cerrarlo; vuelve con ☰.
 4. Abre Ver → Temas…: los clics solo cambian la vista previa, Cancelar no cambia nada, Aplicar sí. Pulsa Aleatorizar varias veces. Prueba también Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
 5. Modifica, cierra la ventana: debe preguntar si guardar.
-. Con `XDG_CONFIG_HOME` y `XDG_STATE_HOME` apuntando a una carpeta vacía, `./run.sh`: bienvenida de primera vez.
+6. Con `XDG_CONFIG_HOME` y `XDG_STATE_HOME` apuntando a una carpeta vacía, `./run.sh`: bienvenida de primera vez.
 8. Abrir carpeta… (`Ctrl+Shift+O`): aparece en el panel bajo Recientes; un clic pliega/despliega carpetas y abre archivos. Abre otra: queda arriba. Clic derecho → Quitar del panel.
 9. Cierra la app con un archivo abierto y reábrela: vuelve ese archivo. `Ctrl+W`, cierra y reabre: bienvenida con «Continuar con…».
 10. `./run.sh docs/` con la app ya abierta: la carpeta llega a la misma ventana.
 11. Temas: Aleatorizar → Guardar… → cierra y reabre la app: sigue el mismo tema y aparece en Mis paletas. Editar… cambia colores (prueba Claro y Oscuro). Exportar, Eliminar e Importar el `.json` exportado.
+12. Seguir donde lo dejé: en `docs/ejemplo.md` baja hasta la mitad, abre otro archivo y vuelve: debe estar en el mismo punto. Cierra la app y reábrela: igual. En `Ctrl+E` pon el cursor en una línea, cambia de archivo y vuelve: el cursor sigue ahí.
+
+## App Android (`android/`)
+
+Proyecto Gradle con dos módulos:
+
+- **`core/`** (Kotlin/JVM, sin Android, probado con JUnit): el equivalente de
+  los módulos sin GTK.
+- **`app/`** (Jetpack Compose + Material 3): la interfaz.
+
+| Escritorio (Python) | Android (Kotlin) | Notas |
+|---|---|---|
+| `themes.py` | `core/…/Themes.kt` | Port directo: mismos temas, números y JSON. `previewCss()` adaptado al móvil. Los aleatorios usan otro generador (misma semilla ≠ mismos colores). |
+| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. El script guarda y restaura la posición como **fracción 0-1**. |
+| `positions.py` | `core/…/Positions.kt` | `PositionBook`, con URIs `content://` como clave. |
+| `editor.py` (deshacer) | `core/…/EditHistory.kt` | Agrupa los cambios por palabras o pausas. |
+| `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json`. |
+| `folders.py` | `app/…/data/Documents.kt` | SAF: leer y escribir, escanear carpetas y resolver rutas relativas. |
+| `app.py` + `window.py` | `GleeViewModel.kt` + `MainActivity.kt` | Estado y lógica en el ViewModel. La Activity tiene los selectores del sistema, los intents y los atajos. |
+| `sidebar.py` | `ui/Sidebar.kt` | `ModalNavigationDrawer`. |
+| `welcome.py` | `ui/Welcome.kt` | |
+| `viewer.py` | `ui/ReaderView.kt` | WebView con base `https://gleemd.local/doc/…`. `shouldInterceptRequest` sirve los assets y las imágenes de la carpeta. Puente JS `GleeBridge`: toque, scroll y enlaces. |
+| `editor.py` | `ui/EditorPane.kt` | `BasicTextField` con resaltado por `VisualTransformation`. |
+| menú superior | `ui/Dock.kt` | Dock de cristal que aparece con un toque. |
+| `themes_dialog.py`, `palette_editor.py` | `ui/ThemesSheet.kt` | `ModalBottomSheet`, editor de colores y avisos de contraste. |
+| `themes.gtk_css()` | `ui/GleeTheme.kt` | `ColorScheme` de M3 desde la paleta, o paleta desde Material You. |
+
+**Flujo «abrir»:** `GleeViewModel.openUri` lee en IO → guarda la posición del
+documento anterior → `positions[uri]` → cursor en el `TextFieldValue` y
+`scrollFraction` → `docVersion++` → `GleeApp` vuelve a generar el HTML con esa
+fracción → el script la restaura (también tras cargar las imágenes) y avisa por
+`GleeBridge.onScroll` → `onScroll` guarda la posición un segundo después.
+
+**Añadir un tema:** añádelo en `gleemd/themes.py` **y** en `Themes.kt`, con el
+mismo id y tono. Los tests de los dos lados comprueban el contraste.
+
+**Compilar y probar:** ver `android/README.md`. CI: `.github/workflows/android.yml`.
+
+Lista de comprobación en Android (con el APK del CI):
+
+1. Primera vez: bienvenida con Crear / Abrir carpeta / Abrir archivo.
+2. Abrir carpeta: aparece en el panel; un toque pliega/despliega y abre archivos. Mantener pulsada la raíz → Quitar del panel.
+3. Un toque en el documento muestra u oculta el dock; desplazarse lo oculta. «Más» amplía el dock.
+4. Editar: el resaltado, deshacer/rehacer, vista previa (selector en móvil; lado a lado en horizontal o tableta), Guardar y Guardar como.
+5. Temas: tocar tarjetas, Aleatorizar, Guardar…, Editar… (Claro/Oscuro, aviso de contraste), Importar y Exportar (mantener pulsada). Color del sistema en Android 12+. Modo oscuro.
+6. Seguir donde lo dejé: bajar en un documento, abrir otro y volver; cerrar la app del todo y reabrirla. También el cursor en edición.
+7. Enlaces a otro `.md` e imágenes relativas dentro de una carpeta abierta; enlaces web en el navegador.
+8. Atrás con cambios sin guardar: pregunta. Abrir un `.md` desde el gestor de archivos.
 
 ## Empaquetado
 
