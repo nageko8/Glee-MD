@@ -16,6 +16,14 @@ Estructura de widgets::
                     ├── Editor                  ← solo visible en modo edición
                     └── Viewer (vista de lectura / vista previa)
 
+Seguir donde lo dejé
+--------------------
+Cada archivo recuerda su scroll de lectura y el cursor del editor
+(``app.positions``, :mod:`gleemd.positions`). :meth:`save_position` los
+guarda al cambiar de archivo, cerrar el documento o la ventana, y también un
+segundo después de cada desplazamiento (:data:`POSITION_SAVE_DELAY_MS`), por si
+la app se cierra de golpe. :meth:`open_file` los restaura.
+
 Estado del documento
 --------------------
 * ``self.path``: ruta del archivo abierto, o ``None`` si no se ha guardado.
@@ -51,6 +59,9 @@ COLLAPSE_THRESHOLD = 80
 #: Ancho con el que se abre el panel si no hay uno guardado válido.
 DEFAULT_SIDEBAR_WIDTH = 240
 
+#: Milisegundos sin desplazarse antes de guardar la posición de lectura.
+POSITION_SAVE_DELAY_MS = 1000
+
 
 class MainWindow(Gtk.ApplicationWindow):
     """Ventana con un documento. Ver el docstring del módulo."""
@@ -62,6 +73,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.is_welcome = True
         self._edit_split_done = False
         self._collapse_check_id = 0
+        self._position_save_id = 0
 
         settings = app.settings
         self.set_default_size(settings.window_width, settings.window_height)
@@ -136,6 +148,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         self.viewer = Viewer()
         self.viewer.connect("open-file", lambda _v, p: self.request_open(p))
+        self.viewer.connect("scroll-changed", self._on_viewer_scrolled)
 
         self.inner_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.inner_paned.get_style_context().add_class("pastel-paned")
@@ -260,13 +273,18 @@ class MainWindow(Gtk.ApplicationWindow):
             self._error_dialog("No se pudo abrir el archivo", f"{path}\n\n{exc.strerror or exc}")
             return False
 
+        self.save_position()  # La del archivo que se deja.
         self.path = path
         self.is_welcome = False
         self._show_document()
         self.editor.set_text(text)
-        self.viewer.reset_scroll()
+        # Volver a donde se dejó (scroll de lectura y cursor del editor).
+        position = self.app.positions.get(path)
+        self.viewer.set_scroll(position.scroll if position else 0.0)
+        if position:
+            self.editor.set_cursor_offset(position.cursor)
         self.set_edit_mode(False)
-        self.render(keep_scroll=False)
+        self.render(keep_scroll=True)
         self._update_title()
         settings = self.app.settings
         settings.last_file = settings.last_read_file = path
@@ -276,6 +294,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def new_document(self) -> None:
         """Empieza un documento vacío, directamente en modo edición."""
+        self.save_position()
         self.path = None
         self.is_welcome = False
         self._show_document()
@@ -319,7 +338,9 @@ class MainWindow(Gtk.ApplicationWindow):
             path += ".md"
         if not self._write(path):
             return False
+        self.save_position()  # La posición sigue valiendo para el archivo viejo.
         self.path = os.path.abspath(path)
+        self.save_position()
         self._update_title()
         settings = self.app.settings
         settings.last_file = settings.last_read_file = self.path
@@ -426,6 +447,7 @@ class MainWindow(Gtk.ApplicationWindow):
                     self.inner_paned.set_position(width // 2)
                     self._edit_split_done = True
             self.editor.focus()
+            self.editor.scroll_to_cursor()
         self._update_action_sensitivity()
 
     # ========================================================= panel lateral
@@ -597,6 +619,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_close_doc(self, *_args) -> None:
         """Ctrl+W: vuelve a la bienvenida. Al reabrir la app se empezará ahí."""
         if self.confirm_discard():
+            self.save_position()
             self.app.settings.last_file = ""
             self.app.save_settings()
             self._show_welcome()
@@ -605,6 +628,7 @@ class MainWindow(Gtk.ApplicationWindow):
         """Al cerrar la ventana: confirmar cambios y guardar tamaño. ``True`` = no cerrar."""
         if not self.confirm_discard():
             return True
+        self.save_position()
         self.save_window_state()
         return False
 
@@ -622,6 +646,28 @@ class MainWindow(Gtk.ApplicationWindow):
             self._close_search()
             return True
         return False
+
+    # ================================================ seguir donde lo dejé
+
+    def save_position(self) -> None:
+        """Guarda el scroll y el cursor del archivo abierto (nada si no tiene ruta)."""
+        if self._position_save_id:
+            GLib.source_remove(self._position_save_id)
+            self._position_save_id = 0
+        if self.is_welcome or not self.path:
+            return
+        self.app.positions.set(self.path, self.viewer.scroll_y, self.editor.get_cursor_offset())
+
+    def _on_viewer_scrolled(self, _viewer, _y: float) -> None:
+        """Guarda la posición un rato después de dejar de desplazarse."""
+        if self._position_save_id:
+            GLib.source_remove(self._position_save_id)
+        self._position_save_id = GLib.timeout_add(POSITION_SAVE_DELAY_MS, self._on_position_timeout)
+
+    def _on_position_timeout(self) -> bool:
+        self._position_save_id = 0
+        self.save_position()
+        return GLib.SOURCE_REMOVE
 
     # ============================================================ utilidades
 
