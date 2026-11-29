@@ -1,0 +1,96 @@
+# Publica una release de Glee MD al subir una etiqueta v<versión>.
+#
+#   git tag v0.6.0 && git push origin v0.6.0
+#
+# Construye y adjunta:
+#   * gleemd_<versión>_all.deb  (escritorio, packaging/build-deb.sh)
+#   * el APK de Android: firmado con la clave del proyecto si están los
+#     secretos ANDROID_* (ver android/README.md) o, si no, de depuración.
+# Las notas salen de packaging/notas/<versión>.md, más una sección de
+# verificación con el SHA-256 de cada archivo.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Comprobar versión y notas
+        id: version
+        run: |
+          VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' gleemd/__init__.py)"
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con __version__ = $VERSION"
+            exit 1
+          fi
+          if [ ! -f "packaging/notas/$VERSION.md" ]; then
+            echo "::error::Faltan las notas packaging/notas/$VERSION.md"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Tests de Python
+        run: |
+          pip install markdown pygments pytest
+          python3 -m pytest tests/ -q
+
+      - name: Paquete .deb
+        run: packaging/build-deb.sh
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: APK
+        id: apk
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x gradlew
+          mkdir -p ../dist
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/gleemd.jks"
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/gleemd.jks"
+            ./gradlew --no-daemon :core:test :app:assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../dist/gleemd-$VERSION.apk"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Sin secretos ANDROID_*: se adjunta el APK de depuración"
+            ./gradlew --no-daemon :core:test :app:assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../dist/gleemd-$VERSION-debug.apk"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publicar la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cp "packaging/notas/$VERSION.md" notas.md
+          {
+            echo
+            echo "## Verificación"
+            echo
+            echo "SHA-256:"
+            echo '```'
+            (cd dist && sha256sum gleemd_*.deb gleemd-*.apk)
+            echo '```'
+          } >> notas.md
+          gh release create "$GITHUB_REF_NAME" dist/gleemd_*.deb dist/gleemd-*.apk \
+            --target "$GITHUB_SHA" --title "Glee MD $VERSION" --notes-file notas.md

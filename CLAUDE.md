@@ -28,7 +28,8 @@ flujos y las recetas habituales.
 - El usuario prueba en su máquina principal (XFCE) antes de mergear. Si el
   entorno actual no puede ejecutar la app, dilo claramente en el PR.
 - Nunca mergees un PR: lo hace el usuario.
-- Releases: usa la skill `/release` (`.claude/skills/release/SKILL.md`).
+- Releases: usa la skill `/release` (`.claude/skills/release/SKILL.md`). La
+  release la publica el workflow `release.yml` al subir la etiqueta `v<versión>`.
 
 ## Entorno
 
