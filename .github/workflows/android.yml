@@ -29,7 +29,8 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # Los runners de GitHub ya traen el SDK de Android (ANDROID_HOME); Gradle
+      # descarga solo la plataforma y las build-tools que falten.
 
       - uses: gradle/actions/setup-gradle@v4
 
