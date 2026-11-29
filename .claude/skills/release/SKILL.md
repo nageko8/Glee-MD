@@ -41,14 +41,20 @@ Sigue estos pasos en orden y para si alguno falla.
      - **No** escribas `## Verificación`: el workflow la añade con el SHA-256
        del `.deb` y del APK.
    - Las notas entran en `main` junto con el commit `Versión <x.y.z>` (paso 2).
-   - Sube la etiqueta: `git tag v<versión> && git push origin v<versión>`.
+   - Lanza el workflow **Release**, de una de estas dos formas:
+     - a mano sobre `main`: la herramienta de GitHub para ejecutar workflows
+       (`actions_run_trigger` con `release.yml` y ref `main`) o
+       Actions → Release → «Run workflow». El workflow crea la etiqueta. Es lo
+       que hay que usar en sesiones que no pueden subir etiquetas;
+     - subiendo la etiqueta: `git tag v<versión> && git push origin v<versión>`.
    - El workflow comprueba que la etiqueta coincide con `__version__`, pasa los
      tests, construye el `.deb` y el APK (firmado si están los secretos
      `ANDROID_*`; si no, de depuración) y crea la release con los dos archivos.
    - El paso 4 sigue sirviendo para revisar el `.deb` en local antes de etiquetar.
 
 6. **Comprobar y avisar**
-   - Sigue el workflow «Release» hasta verde. Si falla, corrige, borra la
-     etiqueta (`git push --delete origin v<versión>`) y vuelve a subirla.
+   - Sigue el workflow «Release» hasta verde. Si falla, corrige y vuelve a
+     lanzarlo. Si la etiqueta llegó a crearse, bórrala antes
+     (`git push --delete origin v<versión>` o desde la web).
    - La release nueva sale como `Latest` y lleva el `.deb` y el `.apk`.
    - Da al usuario el enlace de la release y los comandos de instalación.

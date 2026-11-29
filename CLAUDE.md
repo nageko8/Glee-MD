@@ -29,7 +29,8 @@ flujos y las recetas habituales.
   entorno actual no puede ejecutar la app, dilo claramente en el PR.
 - Nunca mergees un PR: lo hace el usuario.
 - Releases: usa la skill `/release` (`.claude/skills/release/SKILL.md`). La
-  release la publica el workflow `release.yml` al subir la etiqueta `v<versión>`.
+  release la publica el workflow `release.yml` (lanzado a mano sobre `main` o
+  al subir la etiqueta `v<versión>`).
 
 ## Entorno
 

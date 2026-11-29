@@ -1,6 +1,9 @@
-# Publica una release de Glee MD al subir una etiqueta v<versión>.
+# Publica una release de Glee MD. Dos formas de lanzarla:
 #
-#   git tag v0.6.0 && git push origin v0.6.0
+#   * Subir una etiqueta:  git tag v0.6.0 && git push origin v0.6.0
+#   * A mano, sin etiqueta: Actions → Release → «Run workflow» sobre main
+#     (también desde el móvil o con la API). La versión sale de __version__
+#     y el propio workflow crea la etiqueta v<versión> al publicar.
 #
 # Construye y adjunta:
 #   * gleemd_<versión>_all.deb  (escritorio, packaging/build-deb.sh)
@@ -13,6 +16,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -27,7 +31,18 @@ jobs:
         id: version
         run: |
           VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' gleemd/__init__.py)"
-          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+          TAG="v$VERSION"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            # A mano: solo desde main y si esa versión aún no está publicada.
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Lanza la release desde main (ahora: $GITHUB_REF_NAME)"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::error::La etiqueta $TAG ya existe: sube __version__ antes de publicar"
+              exit 1
+            fi
+          elif [ "$TAG" != "$GITHUB_REF_NAME" ]; then
             echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con __version__ = $VERSION"
             exit 1
           fi
@@ -36,6 +51,7 @@ jobs:
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Tests de Python
         run: |
@@ -81,6 +97,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           cp "packaging/notas/$VERSION.md" notas.md
           {
@@ -92,5 +109,6 @@ jobs:
             (cd dist && sha256sum gleemd_*.deb gleemd-*.apk)
             echo '```'
           } >> notas.md
-          gh release create "$GITHUB_REF_NAME" dist/gleemd_*.deb dist/gleemd-*.apk \
+          # Si la etiqueta no existe (lanzamiento a mano), gh la crea en $GITHUB_SHA.
+          gh release create "$TAG" dist/gleemd_*.deb dist/gleemd-*.apk \
             --target "$GITHUB_SHA" --title "Glee MD $VERSION" --notes-file notas.md
