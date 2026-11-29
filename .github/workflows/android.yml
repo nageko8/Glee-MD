@@ -42,7 +42,8 @@ jobs:
 
       - name: Resumen de errores de compilación (si falla)
         if: failure()
-        run: grep -E "^(e: |FAILURE|> |What went wrong)" build.log | head -80 || true
+        run: |
+          grep -E "^(e: |FAILURE|> |What went wrong)" build.log | head -80 || true
 
       - name: Subir el APK
         uses: actions/upload-artifact@v4
