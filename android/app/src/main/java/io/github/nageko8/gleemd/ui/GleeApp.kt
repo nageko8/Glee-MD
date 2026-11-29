@@ -186,13 +186,18 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
         BackHandler(enabled = vm.searchOpen) { closeSearch(vm, reader) }
         BackHandler(enabled = vm.drawerOpen) { vm.drawerOpen = false }
 
+        // Barra superior y dock visibles (en lectura se ocultan al desplazarse).
+        val showChrome = vm.dockVisible || vm.editing || vm.doc == null || vm.searchOpen
         ModalNavigationDrawer(
             drawerState = drawer,
             drawerContent = { Sidebar(vm, actions) },
             scrimColor = Color.Black.copy(alpha = 0.28f),
+            // Deslizar abre el panel solo con el dock a la vista: leyendo, un
+            // desplazamiento algo diagonal lo abría y cortaba el scroll del
+            // documento. Abierto, se puede cerrar deslizando siempre.
+            gesturesEnabled = showChrome || vm.drawerOpen,
         ) {
             Box(Modifier.fillMaxSize().background(palette.bg.toColor())) {
-                val showChrome = vm.dockVisible || vm.editing || vm.doc == null || vm.searchOpen
                 val onReaderTap: () -> Unit = {
                     touches++
                     if (vm.dockExpanded) vm.dockExpanded = false else vm.dockVisible = !vm.dockVisible

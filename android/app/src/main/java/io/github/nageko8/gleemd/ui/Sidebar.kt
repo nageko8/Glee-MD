@@ -8,8 +8,9 @@
  *    una carpeta raíz → Quitar del panel. + añade otra carpeta y ↻ las vuelve
  *    a escanear.
  *
- * Se abre deslizando desde el borde izquierdo, con ☰ en la barra superior o
- * con «Panel» en el dock.
+ * Se abre con ☰ en la barra superior, con «Panel» en el dock o deslizando
+ * desde el borde izquierdo (esto último solo con el dock a la vista, para que
+ * no se abra sin querer al leer).
  */
 @file:OptIn(ExperimentalFoundationApi::class)
 
