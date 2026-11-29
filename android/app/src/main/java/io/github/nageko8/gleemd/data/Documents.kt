@@ -141,7 +141,10 @@ class Documents(private val context: Context) {
     }
 
     /** Archivo `relPath` («img/foto.png», «../otro.md») dentro de la carpeta `tree`. */
-    fun resolve(tree: Uri, relPath: String): DocumentFile? = resolve(tree, normalize(relPath) ?: return null)
+    fun resolve(tree: Uri, relPath: String): DocumentFile? {
+        val parts = normalize(relPath) ?: return null
+        return resolve(tree, parts)
+    }
 
     /** Igual, con la ruta ya separada y decodificada (ver normalize). */
     fun resolve(tree: Uri, parts: List<String>): DocumentFile? {
