@@ -141,14 +141,14 @@ fun Dock(vm: GleeViewModel, dark: Boolean, actions: DockActions, modifier: Modif
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val w = Modifier.weight(1f)
                 if (vm.editing) {
-                    DockItem(Icons.AutoMirrored.Rounded.MenuBook, "Leer", highlighted = true, modifier = w) { vm.setEditing(false) }
+                    DockItem(Icons.AutoMirrored.Rounded.MenuBook, "Leer", highlighted = true, modifier = w) { vm.changeEditMode(false) }
                     DockItem(Icons.AutoMirrored.Rounded.Undo, "Deshacer", enabled = vm.canUndo, modifier = w) { vm.undo() }
                     DockItem(Icons.AutoMirrored.Rounded.Redo, "Rehacer", enabled = vm.canRedo, modifier = w) { vm.redo() }
                     DockItem(Icons.Rounded.Search, "Buscar", modifier = w) { vm.searchOpen = !vm.searchOpen }
                     DockItem(Icons.Rounded.Save, "Guardar", highlighted = vm.modified, modifier = w) { vm.save() }
                 } else {
                     DockItem(Icons.Rounded.Menu, "Panel", modifier = w) { vm.drawerOpen = true }
-                    DockItem(Icons.Rounded.Edit, "Editar", highlighted = true, modifier = w) { vm.setEditing(true) }
+                    DockItem(Icons.Rounded.Edit, "Editar", highlighted = true, modifier = w) { vm.changeEditMode(true) }
                     DockItem(Icons.Rounded.Search, "Buscar", enabled = hasDoc, modifier = w) { vm.searchOpen = !vm.searchOpen }
                     DockItem(Icons.Rounded.Palette, "Temas", modifier = w) { vm.themesOpen = true }
                     DockItem(if (dark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode, if (dark) "Claro" else "Oscuro", modifier = w) {

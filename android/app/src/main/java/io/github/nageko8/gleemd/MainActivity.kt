@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
             KeyEvent.KEYCODE_O -> if (shift) actions.pickFolder() else vm.guard { actions.pickDocument() }
             KeyEvent.KEYCODE_S -> if (shift) vm.saveAs() else vm.save()
             KeyEvent.KEYCODE_W -> if (hasDoc) vm.closeDocument()
-            KeyEvent.KEYCODE_E -> vm.setEditing(!vm.editing)
+            KeyEvent.KEYCODE_E -> vm.changeEditMode(!vm.editing)
             KeyEvent.KEYCODE_Z -> if (!vm.editing) return false else if (shift) vm.redo() else vm.undo()
             KeyEvent.KEYCODE_Y -> if (!vm.editing) return false else vm.redo()
             KeyEvent.KEYCODE_F -> if (hasDoc) vm.searchOpen = !vm.searchOpen

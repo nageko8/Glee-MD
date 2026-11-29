@@ -175,7 +175,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
             val key = uri.toString()
             val position = positions[key]
             doc = OpenDoc(uri, name, place?.first, place?.second ?: "")
-            setText(TextFieldValue(content, TextRange(position?.cursor?.coerceAtMost(content.length) ?: 0)))
+            resetText(TextFieldValue(content, TextRange(position?.cursor?.coerceAtMost(content.length) ?: 0)))
             savedText = content
             previewText = content
             scrollFraction = position?.scroll ?: 0.0
@@ -193,7 +193,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     fun newDocument() {
         savePosition()
         doc = OpenDoc(null, "Sin título")
-        setText(TextFieldValue(""))
+        resetText(TextFieldValue(""))
         savedText = ""
         previewText = ""
         scrollFraction = 0.0
@@ -208,12 +208,12 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         savePosition()
         doc = null
         editing = false
-        setText(TextFieldValue(""))
+        resetText(TextFieldValue(""))
         savedText = ""
         updateSettings { it.copy(lastFile = "") }
     }
 
-    fun setEditing(value: Boolean) {
+    fun changeEditMode(value: Boolean) {
         if (value && doc == null) {
             newDocument()
             return
@@ -250,7 +250,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         updateUndoState()
     }
 
-    private fun setText(value: TextFieldValue) {
+    private fun resetText(value: TextFieldValue) {
         text = value
         history.clear()
         updateUndoState()
