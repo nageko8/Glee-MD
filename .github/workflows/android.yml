@@ -37,7 +37,12 @@ jobs:
       - name: Tests y APK de depuración
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :core:test :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee build.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Resumen de errores de compilación (si falla)
+        if: failure()
+        run: grep -E "^(e: |FAILURE|> |What went wrong)" build.log | head -80 || true
 
       - name: Subir el APK
         uses: actions/upload-artifact@v4
