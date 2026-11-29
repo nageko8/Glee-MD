@@ -304,6 +304,53 @@ mano. Lista de comprobación rápida:
 11. Temas: Aleatorizar → Guardar… → cierra y reabre la app: sigue el mismo tema y aparece en Mis paletas. Editar… cambia colores (prueba Claro y Oscuro). Exportar, Eliminar e Importar el `.json` exportado.
 12. Seguir donde lo dejé: en `docs/ejemplo.md` baja hasta la mitad, abre otro archivo y vuelve: debe estar en el mismo punto. Cierra la app y reábrela: igual. En `Ctrl+E` pon el cursor en una línea, cambia de archivo y vuelve: el cursor sigue ahí.
 
+## App Android (`android/`)
+
+Proyecto Gradle con dos módulos:
+
+- **`core/`** (Kotlin/JVM, sin Android, probado con JUnit): el equivalente de
+  los módulos sin GTK.
+- **`app/`** (Jetpack Compose + Material 3): la interfaz.
+
+| Escritorio (Python) | Android (Kotlin) | Notas |
+|---|---|---|
+| `themes.py` | `core/…/Themes.kt` | Port directo: mismos temas, números y JSON. `previewCss()` adaptado al móvil. Los aleatorios usan otro generador (misma semilla ≠ mismos colores). |
+| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. El script guarda y restaura la posición como **fracción 0-1**. |
+| `positions.py` | `core/…/Positions.kt` | `PositionBook`, con URIs `content://` como clave. |
+| `editor.py` (deshacer) | `core/…/EditHistory.kt` | Agrupa los cambios por palabras o pausas. |
+| `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json`. |
+| `folders.py` | `app/…/data/Documents.kt` | SAF: leer y escribir, escanear carpetas y resolver rutas relativas. |
+| `app.py` + `window.py` | `GleeViewModel.kt` + `MainActivity.kt` | Estado y lógica en el ViewModel. La Activity tiene los selectores del sistema, los intents y los atajos. |
+| `sidebar.py` | `ui/Sidebar.kt` | `ModalNavigationDrawer`. |
+| `welcome.py` | `ui/Welcome.kt` | |
+| `viewer.py` | `ui/ReaderView.kt` | WebView con base `https://gleemd.local/doc/…`. `shouldInterceptRequest` sirve los assets y las imágenes de la carpeta. Puente JS `GleeBridge`: toque, scroll y enlaces. |
+| `editor.py` | `ui/EditorPane.kt` | `BasicTextField` con resaltado por `VisualTransformation`. |
+| menú superior | `ui/Dock.kt` | Dock de cristal que aparece con un toque. |
+| `themes_dialog.py`, `palette_editor.py` | `ui/ThemesSheet.kt` | `ModalBottomSheet`, editor de colores y avisos de contraste. |
+| `themes.gtk_css()` | `ui/GleeTheme.kt` | `ColorScheme` de M3 desde la paleta, o paleta desde Material You. |
+
+**Flujo «abrir»:** `GleeViewModel.openUri` lee en IO → guarda la posición del
+documento anterior → `positions[uri]` → cursor en el `TextFieldValue` y
+`scrollFraction` → `docVersion++` → `GleeApp` vuelve a generar el HTML con esa
+fracción → el script la restaura (también tras cargar las imágenes) y avisa por
+`GleeBridge.onScroll` → `onScroll` guarda la posición un segundo después.
+
+**Añadir un tema:** añádelo en `gleemd/themes.py` **y** en `Themes.kt`, con el
+mismo id y tono. Los tests de los dos lados comprueban el contraste.
+
+**Compilar y probar:** ver `android/README.md`. CI: `.github/workflows/android.yml`.
+
+Lista de comprobación en Android (con el APK del CI):
+
+1. Primera vez: bienvenida con Crear / Abrir carpeta / Abrir archivo.
+2. Abrir carpeta: aparece en el panel; un toque pliega/despliega y abre archivos. Mantener pulsada la raíz → Quitar del panel.
+3. Un toque en el documento muestra u oculta el dock; desplazarse lo oculta. «Más» amplía el dock.
+4. Editar: el resaltado, deshacer/rehacer, vista previa (selector en móvil; lado a lado en horizontal o tableta), Guardar y Guardar como.
+5. Temas: tocar tarjetas, Aleatorizar, Guardar…, Editar… (Claro/Oscuro, aviso de contraste), Importar y Exportar (mantener pulsada). Color del sistema en Android 12+. Modo oscuro.
+6. Seguir donde lo dejé: bajar en un documento, abrir otro y volver; cerrar la app del todo y reabrirla. También el cursor en edición.
+7. Enlaces a otro `.md` e imágenes relativas dentro de una carpeta abierta; enlaces web en el navegador.
+8. Atrás con cambios sin guardar: pregunta. Abrir un `.md` desde el gestor de archivos.
+
 ## Empaquetado
 
 `packaging/build-deb.sh` crea `dist/gleemd_<versión>_all.deb` con

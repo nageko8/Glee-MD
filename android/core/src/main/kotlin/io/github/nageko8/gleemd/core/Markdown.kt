@@ -1,0 +1,196 @@
+/*
+ * Markdown → documento HTML completo para el WebView de la app.
+ *
+ * Equivalente de gleemd/renderer.py. En escritorio se usa Python-Markdown; aquí,
+ * commonmark-java con las extensiones más parecidas:
+ *
+ *  * tablas, tachado, autoenlaces y casillas `- [ ]` (estilo GitHub),
+ *  * notas al pie,
+ *  * ids en los encabezados (enlaces `#ancla`) y la marca `[TOC]`, que se
+ *    sustituye por un índice de los encabezados.
+ *
+ * El resaltado de código lo hace highlight.js dentro del WebView (en
+ * escritorio, Pygments): buildDocument() enlaza el script y su CSS.
+ *
+ * Seguir donde lo dejé: el documento lleva incrustada la posición de lectura
+ * (fracción 0-1 del recorrido, así sirve aunque se gire la pantalla o cambie
+ * el tamaño de letra) y un script que la restaura y avisa de cada cambio a la
+ * app por el puente `GleeBridge` (ver ReaderView.kt).
+ */
+package io.github.nageko8.gleemd.core
+
+import org.commonmark.Extension
+import org.commonmark.ext.autolink.AutolinkExtension
+import org.commonmark.ext.footnotes.FootnotesExtension
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
+import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.heading.anchor.HeadingAnchorExtension
+import org.commonmark.ext.heading.anchor.IdGenerator
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.Code
+import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.Node
+import org.commonmark.node.Paragraph
+import org.commonmark.node.Text
+import org.commonmark.parser.Parser
+import org.commonmark.renderer.html.HtmlRenderer
+
+object Markdown {
+    private val extensions: List<Extension> = listOf(
+        TablesExtension.create(),
+        StrikethroughExtension.create(),
+        AutolinkExtension.create(),
+        HeadingAnchorExtension.create(),
+        TaskListItemsExtension.create(),
+        FootnotesExtension.create(),
+    )
+    private val parser: Parser = Parser.builder().extensions(extensions).build()
+    private val renderer: HtmlRenderer = HtmlRenderer.builder().extensions(extensions).build()
+
+    /** Markdown → HTML del cuerpo (sin `<html>` ni `<head>`). */
+    fun toHtml(text: String): String {
+        val document = parser.parse(text)
+        replaceToc(document)
+        return renderer.render(document)
+    }
+
+    /** Sustituye cada párrafo que solo contiene `[TOC]` por un índice de encabezados. */
+    private fun replaceToc(document: Node) {
+        val headings = mutableListOf<Heading>()
+        val tocs = mutableListOf<Paragraph>()
+        document.accept(object : AbstractVisitor() {
+            override fun visit(heading: Heading) {
+                headings += heading
+            }
+
+            override fun visit(paragraph: Paragraph) {
+                val only = paragraph.firstChild
+                if (only is Text && only.next == null && only.literal.trim() == "[TOC]") tocs += paragraph
+                else visitChildren(paragraph)
+            }
+        })
+        if (tocs.isEmpty()) return
+        // Los mismos ids que pone HeadingAnchorExtension (mismo generador y orden).
+        val ids = IdGenerator.builder().build()
+        val html = buildString {
+            append("<div class=\"toc\"><ul>")
+            for (h in headings) {
+                val title = plainText(h)
+                val id = ids.generateId(title)
+                append("<li style=\"margin-left:${(h.level - 1) * 1.2}em\"><a href=\"#")
+                append(escape(id)).append("\">").append(escape(title)).append("</a></li>")
+            }
+            append("</ul></div>")
+        }
+        for (p in tocs) {
+            val block = HtmlBlock()
+            block.literal = html
+            p.insertBefore(block)
+            p.unlink()
+        }
+    }
+
+    private fun plainText(node: Node): String = buildString {
+        var child = node.firstChild
+        while (child != null) {
+            when (child) {
+                is Text -> append(child.literal)
+                is Code -> append(child.literal)
+                else -> append(plainText(child))
+            }
+            child = child.next
+        }
+    }
+}
+
+/** Escapa `& < > "` para meter texto en HTML. */
+fun escape(s: String): String =
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+/**
+ * Documento HTML completo con el CSS del tema, highlight.js y el script de
+ * scroll, toques y enlaces.
+ *
+ * @param scrollFraction posición de lectura a restaurar (0 = arriba, 1 = final).
+ * @param assetBase URL desde la que el WebView sirve `highlight.min.js` y los
+ *   estilos `hljs-light.css` / `hljs-dark.css`.
+ */
+fun buildDocument(
+    body: String,
+    palette: Palette,
+    title: String = "",
+    scrollFraction: Double = 0.0,
+    assetBase: String = "https://gleemd.local/_assets/",
+): String {
+    val hljsCss = if (palette.dark) "hljs-dark.css" else "hljs-light.css"
+    val fraction = scrollFraction.coerceIn(0.0, 1.0)
+    return """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${escape(title)}</title>
+<link rel="stylesheet" href="$assetBase$hljsCss">
+<style>${previewCss(palette)}</style>
+</head>
+<body>
+$body
+<script src="${assetBase}highlight.min.js"></script>
+<script>
+(function () {
+  var bridge = window.GleeBridge;
+  if (window.hljs) {
+    document.querySelectorAll("pre code").forEach(function (el) {
+      if (/language-/.test(el.className)) { window.hljs.highlightElement(el); } else { el.classList.add("hljs"); }
+    });
+  }
+  // Seguir donde lo dejé: restaurar la fracción guardada.
+  var target = $fraction;
+  function range() { return Math.max(0, document.documentElement.scrollHeight - window.innerHeight); }
+  var expectedY = -1;  // Posición puesta por restore(): no es un desplazamiento del usuario.
+  function restore() {
+    if (target > 0) { window.scrollTo(0, target * range()); expectedY = window.scrollY; }
+  }
+  if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", restore); } else { restore(); }
+  // Las imágenes cambian la altura al cargar: se vuelve a restaurar al final.
+  window.addEventListener("load", function () { restore(); target = 0; });
+  var timer = 0, lastHint = 0;
+  window.addEventListener("scroll", function () {
+    var mine = Math.abs(window.scrollY - expectedY) < 2;
+    if (!mine) target = 0;  // El usuario manda: no volver a restaurar.
+    if (!bridge) return;
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var r = range();
+      bridge.onScroll(r > 0 ? window.scrollY / r : 0);
+    }, 150);
+    var now = Date.now();
+    if (!mine && now - lastHint > 400) { lastHint = now; bridge.onScrolling(); }
+  }, { passive: true });
+  // Un toque fuera de un enlace muestra u oculta el dock; los enlaces los decide la app.
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest("a") : null;
+    if (a) {
+      var href = a.getAttribute("href") || "";
+      if (href.charAt(0) === "#") return;
+      e.preventDefault();
+      if (bridge) bridge.openLink(href);
+      return;
+    }
+    if (e.target.closest && e.target.closest("input")) return;
+    var sel = window.getSelection();
+    if (sel && String(sel).length > 0) return;
+    if (bridge) bridge.onTap();
+  });
+})();
+</script>
+</body>
+</html>
+"""
+}
+
+/** Markdown → documento HTML completo. */
+fun render(text: String, palette: Palette, title: String = "", scrollFraction: Double = 0.0): String =
+    buildDocument(Markdown.toHtml(text), palette, title, scrollFraction)
