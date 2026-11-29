@@ -28,9 +28,11 @@ flujos y las recetas habituales.
 - El usuario prueba en su máquina principal (XFCE) antes de mergear. Si el
   entorno actual no puede ejecutar la app, dilo claramente en el PR.
 - Nunca mergees un PR: lo hace el usuario.
-- Releases: usa la skill `/release` (`.claude/skills/release/SKILL.md`). La
-  release la publica el workflow `release.yml` (lanzado a mano sobre `main` o
-  al subir la etiqueta `v<versión>`).
+- Releases (en un PR): sube `__version__` en `gleemd/__init__.py` y el nombre
+  del `.deb` en el README, y escribe `packaging/notas/<versión>.md` (Novedades e
+  Instalación; la verificación la añade el workflow). Tras el merge, lanza el
+  workflow `release.yml` sobre `main` (a mano o con la etiqueta `v<versión>`):
+  pasa los tests y publica la release con el `.deb` y el APK.
 
 ## Entorno
 

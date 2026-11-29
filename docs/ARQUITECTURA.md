@@ -362,5 +362,6 @@ una versión nueva basta con cambiar `__version__` y volver a ejecutar el script
 comprueba que coincide con `__version__`, pasa los tests y construye el `.deb`
 y el APK. El APK va firmado si existen los secretos `ANDROID_*` (ver
 `android/README.md`) y, si no, es de depuración. Después publica la release con
-las notas de `packaging/notas/<versión>.md` y el SHA-256 de cada archivo. Los
-pasos completos están en la skill `/release`.
+las notas de `packaging/notas/<versión>.md` y el SHA-256 de cada archivo. Para
+preparar una versión: subir `__version__`, cambiar el nombre del `.deb` en el
+README, escribir las notas y, tras mergear, lanzar el workflow.
