@@ -7,7 +7,7 @@
  *
  *   settings.json   AppSettings (tema, último archivo, recientes, carpetas...)
  *   positions.json  PositionBook de :core (seguir donde lo dejé)
- *   palettes/*.json «Mis paletas», un archivo por paleta, mismo formato que en
+ *   palettes/<id>.json «Mis paletas», un archivo por paleta, mismo formato que en
  *                   escritorio (se pueden importar y exportar entre los dos)
  *
  * Si un archivo falta o está corrupto se usan valores por defecto, sin error.

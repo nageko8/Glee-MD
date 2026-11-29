@@ -2,7 +2,7 @@
  * Estado y lógica de la app: el equivalente de GleeApp (app.py) + MainWindow
  * (window.py) de escritorio, sin interfaz.
  *
- * La interfaz (ui/*) solo lee este estado y llama a sus funciones. Lo que
+ * La interfaz (paquete ui) solo lee este estado y llama a sus funciones. Lo que
  * necesita la Activity (selectores de archivos del sistema, abrir enlaces
  * fuera, avisos) se pide con `events` (UiEvent).
  *
