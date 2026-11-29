@@ -20,7 +20,6 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,6 +57,7 @@ class MainActivity : ComponentActivity() {
         override fun pickDocument() = openDocument.launch(openTypes)
         override fun pickFolder() = openFolder.launch(null)
         override fun saveAs(suggestedName: String) = createDocument.launch(suggestedName)
+        override fun exit() = finish()
         override fun importPalette() = importPaletteLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
         override fun exportPalette(theme: Theme) {
             exporting = theme
@@ -79,13 +79,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
-        setContent {
-            // Atrás con cambios sin guardar: preguntar antes de salir.
-            BackHandler(enabled = vm.modified && !vm.drawerOpen) { vm.guard { finish() } }
-            BackHandler(enabled = vm.drawerOpen) { vm.drawerOpen = false }
-            BackHandler(enabled = vm.searchOpen && !vm.drawerOpen) { vm.searchOpen = false }
-            GleeApp(vm, actions)
-        }
+        // El botón Atrás lo gestiona GleeApp (BackHandler).
+        setContent { GleeApp(vm, actions) }
     }
 
     override fun onNewIntent(intent: Intent) {

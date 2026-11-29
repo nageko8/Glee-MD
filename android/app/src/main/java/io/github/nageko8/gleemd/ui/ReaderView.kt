@@ -146,9 +146,16 @@ fun ReaderView(
                 controller?.webView = this
             }
         },
+        // Al salir de la composición (cambiar entre lectura y edición...) se
+        // libera el WebView; si no, cada cambio dejaría uno vivo.
+        onRelease = { view ->
+            controller?.let { if (it.webView === view) it.webView = null }
+            view.destroy()
+        },
         update = { view ->
             val key = baseUrl + "\u0000" + html
-            if (view.tag != key) {
+            // html vacío: aún se está generando (ver GleeApp), se deja lo anterior.
+            if (html.isNotEmpty() && view.tag != key) {
                 view.tag = key
                 view.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
             }

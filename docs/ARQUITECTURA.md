@@ -318,7 +318,7 @@ Proyecto Gradle con dos módulos:
 | `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. El script guarda y restaura la posición como **fracción 0-1**. |
 | `positions.py` | `core/…/Positions.kt` | `PositionBook`, con URIs `content://` como clave. |
 | `editor.py` (deshacer) | `core/…/EditHistory.kt` | Agrupa los cambios por palabras o pausas. |
-| `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json`. |
+| `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json` y `draft.json` (cambios sin guardar, escrito en onPause por si Android cierra la app; se recupera al volver). |
 | `folders.py` | `app/…/data/Documents.kt` | SAF: leer y escribir, escanear carpetas y resolver rutas relativas. |
 | `app.py` + `window.py` | `GleeViewModel.kt` + `MainActivity.kt` | Estado y lógica en el ViewModel. La Activity tiene los selectores del sistema, los intents y los atajos. |
 | `sidebar.py` | `ui/Sidebar.kt` | `ModalNavigationDrawer`. |
@@ -335,6 +335,14 @@ documento anterior → `positions[uri]` → cursor en el `TextFieldValue` y
 fracción → el script la restaura (también tras cargar las imágenes) y avisa por
 `GleeBridge.onScroll` → `onScroll` guarda la posición un segundo después.
 
+**Seguridad del documento:** el HTML del Markdown se respeta, pero una
+Content-Security-Policy con un nonce por documento solo deja ejecutar los
+scripts de la app y prohíbe fetch/XHR. Así un `.md` no puede leer otros
+archivos de la carpeta ni enviarlos fuera.
+
+**Guardar sin permiso:** un archivo abierto desde otra app suele dar solo
+permiso de lectura. Si «Guardar» falla por eso, se ofrece «Guardar como».
+
 **Añadir un tema:** añádelo en `gleemd/themes.py` **y** en `Themes.kt`, con el
 mismo id y tono. Los tests de los dos lados comprueban el contraste.
 
@@ -349,7 +357,9 @@ Lista de comprobación en Android (con el APK del CI):
 5. Temas: tocar tarjetas, Aleatorizar, Guardar…, Editar… (Claro/Oscuro, aviso de contraste), Importar y Exportar (mantener pulsada). Color del sistema en Android 12+. Modo oscuro.
 6. Seguir donde lo dejé: bajar en un documento, abrir otro y volver; cerrar la app del todo y reabrirla. También el cursor en edición.
 7. Enlaces a otro `.md` e imágenes relativas dentro de una carpeta abierta; enlaces web en el navegador.
-8. Atrás con cambios sin guardar: pregunta. Abrir un `.md` desde el gestor de archivos.
+8. Atrás: cierra el panel, después la búsqueda (sin dejar resaltados), después vuelve de edición a lectura y, por último, sale; si hay cambios, pregunta. Abrir un `.md` desde el gestor de archivos, editarlo y Guardar: si no hay permiso, ofrece Guardar como.
+9. Cambios sin guardar con «No conservar actividades» activado en Opciones de desarrollador: al volver a la app, los cambios siguen ahí.
+10. Un `.md` con `<script>` o `onerror=`: no se ejecuta nada.
 
 ## Empaquetado
 
