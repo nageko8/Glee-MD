@@ -1,5 +1,6 @@
 /*
  * Pantalla de bienvenida (sin documento abierto), equivalente de welcome.py.
+ * Solo muestra los botones: sin logo ni textos, para que quede despejada.
  *
  *  * Primera vez (sin recientes ni carpetas): Crear un .md, Abrir carpeta,
  *    Abrir archivo.
@@ -10,8 +11,6 @@
 package io.github.nageko8.gleemd.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -38,17 +36,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nageko8.gleemd.GleeViewModel
-import io.github.nageko8.gleemd.R
 
 @Composable
 fun Welcome(vm: GleeViewModel, actions: DockActions, modifier: Modifier = Modifier) {
@@ -65,25 +57,6 @@ fun Welcome(vm: GleeViewModel, actions: DockActions, modifier: Modifier = Modifi
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 32.dp),
         ) {
-            Box(
-                Modifier
-                    .size(96.dp)
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.surfaceVariant, scheme.tertiaryContainer))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(96.dp))
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("Glee MD", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.SemiBold)
-            Text(
-                if (vm.firstRun) "Lee y escribe Markdown con tus colores. ¿Por dónde empezamos?"
-                else "Hola de nuevo. Sigue donde lo dejaste o abre otra cosa.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = scheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(12.dp))
             val last = vm.continueEntry
             if (vm.firstRun || last == null) {
                 WelcomeButton(Icons.Rounded.PostAdd, "Crear un .md", primary = true) { vm.newDocument() }
