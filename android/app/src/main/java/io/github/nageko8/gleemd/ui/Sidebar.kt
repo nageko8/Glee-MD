@@ -16,7 +16,6 @@
 package io.github.nageko8.gleemd.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,14 +60,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nageko8.gleemd.GleeViewModel
-import io.github.nageko8.gleemd.R
 import io.github.nageko8.gleemd.data.MAX_SIDEBAR_RECENTS
 import io.github.nageko8.gleemd.data.Node
 
@@ -77,6 +73,9 @@ fun Sidebar(vm: GleeViewModel, actions: DockActions) {
     val scheme = MaterialTheme.colorScheme
     ModalDrawerSheet(
         drawerContainerColor = scheme.surfaceContainerLow.copy(alpha = 0.94f),
+        // Con un fondo translúcido Material no sabe qué color va encima y usa
+        // negro: en modo oscuro los iconos (˅, ↻, +) casi no se veían.
+        drawerContentColor = scheme.onSurface,
         drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
@@ -85,29 +84,11 @@ fun Sidebar(vm: GleeViewModel, actions: DockActions) {
                 .windowInsetsPadding(WindowInsets.systemBars)
                 .padding(horizontal = 12.dp),
         ) {
-            item { Header() }
+            item { Spacer(Modifier.height(8.dp)) }
             recents(vm)
             folders(vm, actions)
             item { Spacer(Modifier.height(24.dp)) }
         }
-    }
-}
-
-@Composable
-private fun Header() {
-    val scheme = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 12.dp)) {
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer, scheme.surfaceVariant))),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.size(44.dp))
-        }
-        Spacer(Modifier.width(12.dp))
-        Text("Glee MD", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 

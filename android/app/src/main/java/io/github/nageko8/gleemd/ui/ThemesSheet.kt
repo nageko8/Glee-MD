@@ -114,6 +114,7 @@ fun ThemesSheet(vm: GleeViewModel, dark: Boolean, actions: ThemeActions) {
         onDismissRequest = { vm.themesOpen = false },
         sheetState = sheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.97f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {

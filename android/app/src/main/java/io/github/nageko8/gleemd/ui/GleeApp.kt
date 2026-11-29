@@ -55,6 +55,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -73,6 +75,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -162,7 +165,7 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
         }
     }
 
-    MaterialTheme(colorScheme = scheme, shapes = GleeShapes) {
+    GleeMaterialTheme(scheme) {
         val drawer = rememberDrawerState(if (vm.drawerOpen) DrawerValue.Open else DrawerValue.Closed)
         // Se compara con targetValue (adónde va la animación), no con el valor
         // actual: si se pulsa ☰ y Atrás muy seguido, la animación contraria se
@@ -315,6 +318,18 @@ private fun TopBar(vm: GleeViewModel, narrow: Boolean) {
                 }
             }
         }
+    }
+}
+
+/**
+ * MaterialTheme con el color del texto por defecto sacado de la paleta. Sin
+ * esto, lo que no está dentro de un Surface (títulos, iconos sobre fondos
+ * translúcidos) sale negro, que en modo oscuro casi no se ve.
+ */
+@Composable
+private fun GleeMaterialTheme(scheme: ColorScheme, content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = scheme, shapes = GleeShapes) {
+        CompositionLocalProvider(LocalContentColor provides scheme.onSurface, content = content)
     }
 }
 
