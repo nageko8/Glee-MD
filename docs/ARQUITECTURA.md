@@ -356,3 +356,10 @@ Lista de comprobación en Android (con el APK del CI):
 `packaging/build-deb.sh` crea `dist/gleemd_<versión>_all.deb` con
 `dpkg-deb`. Instala `/usr/bin/gleemd` y el alias `/usr/bin/glee`. La versión se lee de `gleemd/__init__.py`, así que para publicar
 una versión nueva basta con cambiar `__version__` y volver a ejecutar el script.
+
+**Releases:** al subir una etiqueta `v<versión>`, `.github/workflows/release.yml`
+comprueba que coincide con `__version__`, pasa los tests y construye el `.deb`
+y el APK. El APK va firmado si existen los secretos `ANDROID_*` (ver
+`android/README.md`) y, si no, es de depuración. Después publica la release con
+las notas de `packaging/notas/<versión>.md` y el SHA-256 de cada archivo. Los
+pasos completos están en la skill `/release`.

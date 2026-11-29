@@ -30,9 +30,25 @@ android {
         versionName = gleeVersion
     }
 
+    // Firma de release: solo si están las variables (las pone el workflow de
+    // release con los secretos ANDROID_*; ver android/README.md). Sin ellas,
+    // assembleRelease genera un APK sin firmar y assembleDebug no cambia.
+    val keystore = System.getenv("ANDROID_KEYSTORE_FILE")
+    signingConfigs {
+        if (keystore != null) {
+            create("release") {
+                storeFile = file(keystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystore != null) signingConfig = signingConfigs.getByName("release")
         }
     }
 

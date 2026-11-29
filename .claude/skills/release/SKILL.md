@@ -1,6 +1,6 @@
 ---
 name: release
-description: Publica una release de Glee MD en GitHub (versión, .deb, SHA-256 y notas). Úsala cuando el usuario pida desplegar, publicar o sacar una release o versión nueva, normalmente después de mergear un PR.
+description: Publica una release de Glee MD en GitHub (versión, .deb, APK, SHA-256 y notas). Úsala cuando el usuario pida desplegar, publicar o sacar una release o versión nueva, normalmente después de mergear un PR.
 ---
 
 # Publicar una release de Glee MD
@@ -32,14 +32,23 @@ Sigue estos pasos en orden y para si alguno falla.
      644 (directorios 755).
    - `sha256sum dist/gleemd_<versión>_all.deb`.
 
-5. **Publicar**
-   - `gh release create v<versión> dist/gleemd_<versión>_all.deb --target main --title "Glee MD <versión>" --notes-file -`
-   - Notas en español con este formato (mira las anteriores con
-     `gh release view`):
+5. **Publicar** (lo hace el workflow `.github/workflows/release.yml`)
+   - Escribe las notas en `packaging/notas/<versión>.md`, en español (mira las
+     anteriores en esa carpeta o en las releases de GitHub):
      - `## Novedades`: lista de cambios para el usuario, no para programadores.
-     - `## Instalación`: `wget` del `.deb` + `sudo apt install ./gleemd_<versión>_all.deb`.
-     - `## Verificación`: el SHA-256.
+     - `## Instalación`: `wget` del `.deb` + `sudo apt install ./gleemd_<versión>_all.deb`,
+       y cómo instalar el APK de Android.
+     - **No** escribas `## Verificación`: el workflow la añade con el SHA-256
+       del `.deb` y del APK.
+   - Las notas entran en `main` junto con el commit `Versión <x.y.z>` (paso 2).
+   - Sube la etiqueta: `git tag v<versión> && git push origin v<versión>`.
+   - El workflow comprueba que la etiqueta coincide con `__version__`, pasa los
+     tests, construye el `.deb` y el APK (firmado si están los secretos
+     `ANDROID_*`; si no, de depuración) y crea la release con los dos archivos.
+   - El paso 4 sigue sirviendo para revisar el `.deb` en local antes de etiquetar.
 
 6. **Comprobar y avisar**
-   - `gh release list -L 2`: la nueva sale como `Latest` y lleva el `.deb`.
-   - Da al usuario el enlace de la release y el comando de instalación.
+   - Sigue el workflow «Release» hasta verde. Si falla, corrige, borra la
+     etiqueta (`git push --delete origin v<versión>`) y vuelve a subirla.
+   - La release nueva sale como `Latest` y lleva el `.deb` y el `.apk`.
+   - Da al usuario el enlace de la release y los comandos de instalación.

@@ -49,6 +49,36 @@ en **Artifacts → gleemd-debug-apk**. Descomprímelo e instálalo en el teléfo
 
 La versión se lee de `gleemd/__init__.py`: es la misma que la de escritorio.
 
+## Releases y firma del APK
+
+Al subir una etiqueta `v<versión>`, el workflow **Release** adjunta el APK a la
+release de GitHub, junto al `.deb`. Si el repositorio tiene los secretos de
+firma, el APK va firmado con la clave del proyecto. Así cada versión se instala
+encima de la anterior sin perder datos. Si no los tiene, se adjunta un APK de
+depuración.
+
+Para activar la firma (una sola vez, en tu máquina):
+
+```sh
+keytool -genkeypair -v -keystore gleemd.jks -alias gleemd \
+        -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 gleemd.jks > gleemd.jks.b64
+```
+
+En GitHub, en **Settings → Secrets and variables → Actions → New repository
+secret**, crea:
+
+| Secreto | Valor |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | el contenido de `gleemd.jks.b64` |
+| `ANDROID_KEYSTORE_PASSWORD` | la contraseña de la keystore |
+| `ANDROID_KEY_ALIAS` | `gleemd` |
+| `ANDROID_KEY_PASSWORD` | la contraseña de la clave (la misma, si no pusiste otra) |
+
+Guarda `gleemd.jks` y sus contraseñas en un lugar seguro y **nunca** las subas
+al repositorio. Si pierdes la clave, no se podrán publicar actualizaciones que
+se instalen encima.
+
 ## Licencias
 
 GPLv3 o posterior, como el resto de Glee MD. Incluye highlight.js (BSD-3,
