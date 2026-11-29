@@ -143,6 +143,11 @@ class Documents(private val context: Context) {
     /** Archivo `relPath` («img/foto.png», «../otro.md») dentro de la carpeta `tree`. */
     fun resolve(tree: Uri, relPath: String): DocumentFile? {
         val parts = normalize(relPath) ?: return null
+        return resolve(tree, parts)
+    }
+
+    /** Igual, con la ruta ya separada y decodificada (ver normalize). */
+    fun resolve(tree: Uri, parts: List<String>): DocumentFile? {
         var current = DocumentFile.fromTreeUri(context, tree) ?: return null
         for (part in parts) {
             current = current.findFile(part) ?: return null
@@ -165,7 +170,10 @@ class Documents(private val context: Context) {
     fun open(uri: Uri) = resolver.openInputStream(uri)
 
     companion object {
-        /** Quita «.» y resuelve «..». `null` si se sale de la raíz. */
+        /**
+         * Separa una ruta codificada como en una URL («a%20b/../c.md»), decodifica
+         * cada parte una sola vez, quita «.» y resuelve «..». `null` si se sale de la raíz.
+         */
         fun normalize(path: String): List<String>? {
             val out = ArrayDeque<String>()
             for (part in path.split('/')) {

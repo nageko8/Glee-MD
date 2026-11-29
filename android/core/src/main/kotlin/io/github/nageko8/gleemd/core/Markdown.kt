@@ -12,6 +12,11 @@
  * El resaltado de código lo hace highlight.js dentro del WebView (en
  * escritorio, Pygments): buildDocument() enlaza el script y su CSS.
  *
+ * Seguridad: el HTML dentro del Markdown se respeta (como en escritorio), pero
+ * una Content-Security-Policy solo deja ejecutar los scripts de la app (con un
+ * nonce aleatorio por documento) y prohíbe fetch/XHR. Así un .md descargado no
+ * puede ejecutar JavaScript, leer otros archivos de la carpeta ni enviarlos fuera.
+ *
  * Seguir donde lo dejé: el documento lleva incrustada la posición de lectura
  * (fracción 0-1 del recorrido, así sirve aunque se gire la pantalla o cambie
  * el tamaño de letra) y un script que la restaura y avisa de cada cambio a la
@@ -125,11 +130,18 @@ fun buildDocument(
     assetBase: String = "https://gleemd.local/_assets/",
 ): String {
     val hljsCss = if (palette.dark) "hljs-dark.css" else "hljs-light.css"
+    val nonce = newNonce()
+    // Scripts: solo los nuestros (nonce). Nada de fetch/XHR, formularios ni <base>.
+    // Imágenes: las de la carpeta del documento, http(s) y data:.
+    val csp = "default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline' $assetBase; " +
+        "img-src https: http: data:; media-src https: http: data:; font-src data: $assetBase; " +
+        "connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'"
     val fraction = scrollFraction.coerceIn(0.0, 1.0)
     return """<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="$csp">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escape(title)}</title>
 <link rel="stylesheet" href="$assetBase$hljsCss">
@@ -137,8 +149,8 @@ fun buildDocument(
 </head>
 <body>
 $body
-<script src="${assetBase}highlight.min.js"></script>
-<script>
+<script nonce="$nonce" src="${assetBase}highlight.min.js"></script>
+<script nonce="$nonce">
 (function () {
   var bridge = window.GleeBridge;
   if (window.hljs) {
@@ -189,6 +201,13 @@ $body
 </body>
 </html>
 """
+}
+
+/** Valor aleatorio para el nonce de la Content-Security-Policy. */
+private fun newNonce(): String {
+    val bytes = ByteArray(16)
+    java.security.SecureRandom().nextBytes(bytes)
+    return java.util.Base64.getEncoder().withoutPadding().encodeToString(bytes)
 }
 
 /** Markdown → documento HTML completo. */

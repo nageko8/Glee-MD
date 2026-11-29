@@ -30,6 +30,7 @@ import io.github.nageko8.gleemd.core.themeFromJson
 import io.github.nageko8.gleemd.core.themeToJson
 import io.github.nageko8.gleemd.data.AppSettings
 import io.github.nageko8.gleemd.data.Documents
+import io.github.nageko8.gleemd.data.Draft
 import io.github.nageko8.gleemd.data.Entry
 import io.github.nageko8.gleemd.data.MARKDOWN_EXTENSIONS
 import io.github.nageko8.gleemd.data.MAX_FOLDERS
@@ -41,10 +42,15 @@ import io.github.nageko8.gleemd.data.pushFront
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.InputStream
+import java.util.concurrent.Executors
 
 /** Peticiones a la Activity. */
 sealed interface UiEvent {
@@ -70,7 +76,14 @@ const val DOC_BASE = "https://gleemd.local/doc/"
 class GleeViewModel(app: Application) : AndroidViewModel(app) {
     private val store = Store(app)
     val docs = Documents(app)
-    val events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 16)
+    // Un Channel guarda los avisos hasta que la interfaz los recoge (p. ej. al
+    // girar la pantalla) y cada uno se entrega una sola vez.
+    private val eventChannel = Channel<UiEvent>(Channel.BUFFERED)
+    val events = eventChannel.receiveAsFlow()
+
+    /** Escrituras a disco en orden y fuera del hilo principal. */
+    private val diskDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    private val diskScope = CoroutineScope(SupervisorJob() + diskDispatcher)
 
     // ------------------------------------------------------------ globales
     var settings by mutableStateOf(store.loadSettings())
@@ -139,8 +152,30 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         rescanFolders()
-        val last = settings.lastFile
-        if (last.isNotEmpty()) openUri(Uri.parse(last), quiet = true)
+        val draft = store.loadDraft()
+        if (draft != null) {
+            restoreDraft(draft)
+        } else {
+            val last = settings.lastFile
+            if (last.isNotEmpty()) openUri(Uri.parse(last), quiet = true)
+        }
+    }
+
+    /**
+     * Recupera los cambios sin guardar que se escribieron en onPause (Android
+     * pudo cerrar la app en segundo plano). Es síncrono a propósito: así, si
+     * vuelve el resultado de «Guardar como», ya encuentra el texto.
+     */
+    private fun restoreDraft(draft: Draft) {
+        val uri = draft.uri.takeIf { it.isNotEmpty() }?.let(Uri::parse)
+        val place = uri?.let { u -> runCatching { docs.locate(u, settings.folders.map { Uri.parse(it.uri) }) }.getOrNull() }
+        doc = OpenDoc(uri, draft.name, place?.first, place?.second ?: "")
+        resetText(TextFieldValue(draft.text, TextRange(draft.cursor.coerceIn(0, draft.text.length))))
+        savedText = draft.savedText
+        previewText = draft.text
+        scrollFraction = uri?.let { positions[it.toString()]?.scroll } ?: 0.0
+        editing = draft.editing
+        docVersion++
     }
 
     // =================================================== abrir y documentos
@@ -269,7 +304,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         val uri = current.uri
         if (uri == null) {
             afterSave = then
-            events.tryEmit(UiEvent.SaveAs(suggestedFileName()))
+            send(UiEvent.SaveAs(suggestedFileName()))
             return
         }
         val content = text.text
@@ -279,14 +314,23 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
                 savedText = content
                 message("Guardado")
                 then?.invoke()
-            }.onFailure { message("No se pudo guardar: ${it.message ?: it.javaClass.simpleName}") }
+            }.onFailure { error ->
+                if (error is SecurityException) {
+                    // Pasa con archivos abiertos desde otra app: solo dan permiso de lectura.
+                    message("No hay permiso para escribir en este archivo: elige dónde guardarlo")
+                    afterSave = then
+                    send(UiEvent.SaveAs(suggestedFileName()))
+                } else {
+                    message("No se pudo guardar: ${error.message ?: error.javaClass.simpleName}")
+                }
+            }
         }
     }
 
     fun saveAs() {
         if (doc == null) return
         afterSave = null
-        events.tryEmit(UiEvent.SaveAs(suggestedFileName()))
+        send(UiEvent.SaveAs(suggestedFileName()))
     }
 
     private fun suggestedFileName(): String {
@@ -341,10 +385,9 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         discardPrompt = null
         when (choice) {
             DiscardChoice.SAVE -> save(prompt.then)
-            DiscardChoice.DISCARD -> {
-                savedText = text.text // Para que la acción siguiente no vuelva a preguntar.
-                prompt.then()
-            }
+            // La acción va directa (sin volver a preguntar). Si falla, por ejemplo
+            // al abrir otro archivo, el documento sigue marcado como modificado.
+            DiscardChoice.DISCARD -> prompt.then()
             DiscardChoice.CANCEL -> Unit
         }
     }
@@ -368,13 +411,27 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         positionJob?.cancel()
         val key = doc?.uri?.toString() ?: return
         positions.set(key, scroll = scrollFraction, cursor = text.selection.start)
-        store.savePositions(positions)
+        val json = positions.toJson()
+        diskScope.launch { store.savePositionsJson(json) }
     }
 
-    /** onPause de la Activity: todo a disco. */
+    /** onPause de la Activity: todo a disco, incluido el borrador si hay cambios. */
     fun persist() {
         savePosition()
-        store.saveSettings(settings)
+        val snapshot = settings
+        val current = doc
+        val draft = if (current != null && modified) {
+            Draft(current.uri?.toString().orEmpty(), current.name, text.text, savedText, text.selection.start, editing)
+        } else null
+        diskScope.launch {
+            store.saveSettings(snapshot)
+            if (draft != null) store.saveDraft(draft) else store.clearDraft()
+        }
+    }
+
+    override fun onCleared() {
+        // Deja terminar lo pendiente (el ejecutor acaba sus tareas) y luego lo cierra.
+        diskDispatcher.close()
     }
 
     // ================================================================= temas
@@ -507,33 +564,36 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     fun onLink(href: String) {
         val lower = href.lowercase()
         if (listOf("http://", "https://", "mailto:", "tel:", "geo:").any { lower.startsWith(it) }) {
-            events.tryEmit(UiEvent.OpenExternal(Uri.parse(href)))
+            send(UiEvent.OpenExternal(Uri.parse(href)))
             return
         }
         val current = doc
         val tree = current?.treeUri
-        val path = Uri.decode(href.substringBefore('#').substringBefore('?'))
+        // `path` sigue codificado como en la URL; normalize lo decodifica una sola vez.
+        val path = href.substringBefore('#').substringBefore('?')
         if (current == null || tree == null || path.isEmpty()) {
             message("Para seguir enlaces a otros archivos, abre su carpeta en el panel lateral")
             return
         }
+        val dir = current.relDir.split('/').filter { it.isNotEmpty() }.joinToString("/") { Uri.encode(it) }
         val rel = when {
             path.startsWith("/") -> path
-            current.relDir.isEmpty() -> path
-            else -> "${current.relDir}/$path"
+            dir.isEmpty() -> path
+            else -> "$dir/$path"
         }
-        val target = Documents.normalize(rel)?.joinToString("/")
-        if (target == null) {
+        val parts = Documents.normalize(rel)
+        if (parts.isNullOrEmpty()) {
             message("El enlace sale de la carpeta abierta")
             return
         }
+        val target = parts.joinToString("/")
         viewModelScope.launch {
-            val file = withContext(Dispatchers.IO) { docs.resolve(tree, target) }
+            val file = withContext(Dispatchers.IO) { docs.resolve(tree, parts) }
             when {
-                file == null -> message("No se encontró «$path»")
+                file == null -> message("No se encontró «${Uri.decode(path)}»")
                 MARKDOWN_EXTENSIONS.any { target.lowercase().endsWith(it) } || target.lowercase().endsWith(".txt") ->
-                    requestOpen(file.uri, tree, target.substringBeforeLast('/', ""))
-                else -> events.tryEmit(UiEvent.OpenExternal(file.uri))
+                    requestOpen(file.uri, tree, parts.dropLast(1).joinToString("/"))
+                else -> send(UiEvent.OpenExternal(file.uri))
             }
         }
     }
@@ -573,12 +633,17 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     // ============================================================= utilidades
 
     fun message(text: String) {
-        events.tryEmit(UiEvent.Message(text))
+        send(UiEvent.Message(text))
     }
 
     private fun updateSettings(change: (AppSettings) -> AppSettings) {
         settings = change(settings)
-        store.saveSettings(settings)
+        val snapshot = settings
+        diskScope.launch { store.saveSettings(snapshot) }
+    }
+
+    private fun send(event: UiEvent) {
+        eventChannel.trySend(event)
     }
 }
 

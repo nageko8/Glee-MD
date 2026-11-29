@@ -21,6 +21,7 @@
 package io.github.nageko8.gleemd.ui
 
 import android.app.Activity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -76,6 +77,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -96,12 +98,15 @@ import io.github.nageko8.gleemd.DiscardChoice
 import io.github.nageko8.gleemd.GleeViewModel
 import io.github.nageko8.gleemd.UiEvent
 import io.github.nageko8.gleemd.core.render
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Todo lo que la interfaz necesita pedir a la Activity. */
 interface AppActions : DockActions, ThemeActions {
     fun saveAs(suggestedName: String)
+    fun exit()
     fun openExternal(uri: android.net.Uri)
 }
 
@@ -159,13 +164,24 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
 
     MaterialTheme(colorScheme = scheme, shapes = GleeShapes) {
         val drawer = rememberDrawerState(if (vm.drawerOpen) DrawerValue.Open else DrawerValue.Closed)
+        // Se compara con targetValue (adónde va la animación), no con el valor
+        // actual: si se pulsa ☰ y Atrás muy seguido, la animación contraria se
+        // lanza igual y el panel no se queda a medio abrir.
         LaunchedEffect(vm.drawerOpen) {
-            if (vm.drawerOpen && !drawer.isOpen) drawer.open()
-            if (!vm.drawerOpen && drawer.isOpen) drawer.close()
+            if (vm.drawerOpen && drawer.targetValue != DrawerValue.Open) drawer.open()
+            if (!vm.drawerOpen && drawer.targetValue != DrawerValue.Closed) drawer.close()
         }
         LaunchedEffect(drawer) {
             snapshotFlow { drawer.currentValue }.collect { vm.drawerOpen = it == DrawerValue.Open }
         }
+
+        // Botón Atrás. El último declarado tiene prioridad: panel, búsqueda,
+        // edición (vuelve a lectura, sin perder cambios) y, por último, salir
+        // preguntando si hay cambios sin guardar.
+        BackHandler(enabled = vm.modified && !vm.editing) { vm.guard { actions.exit() } }
+        BackHandler(enabled = vm.editing) { vm.changeEditMode(false) }
+        BackHandler(enabled = vm.searchOpen) { closeSearch(vm, reader) }
+        BackHandler(enabled = vm.drawerOpen) { vm.drawerOpen = false }
 
         ModalNavigationDrawer(
             drawerState = drawer,
@@ -183,8 +199,13 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                     Welcome(vm, actions, Modifier.statusBarsPadding())
                 } else {
                     Box(Modifier.fillMaxSize()) {
-                        val html = remember(vm.previewText, palette, vm.docVersion) {
-                            render(vm.previewText, palette, vm.doc?.name.orEmpty(), vm.scrollFraction)
+                        // Markdown → HTML fuera del hilo principal: con documentos grandes,
+                        // escribir no da tirones. Mientras tanto se muestra el HTML anterior.
+                        val html by produceState("", vm.previewText, palette, vm.docVersion) {
+                            val text = vm.previewText
+                            val title = vm.doc?.name.orEmpty()
+                            val scroll = vm.scrollFraction
+                            value = withContext(Dispatchers.Default) { render(text, palette, title, scroll) }
                         }
                         val readerView: @Composable (Modifier) -> Unit = { m ->
                             ReaderView(
@@ -297,6 +318,13 @@ private fun TopBar(vm: GleeViewModel, narrow: Boolean) {
     }
 }
 
+/** Cierra la búsqueda y quita los resaltados (también con el botón Atrás). */
+private fun closeSearch(vm: GleeViewModel, reader: ReaderController) {
+    vm.searchOpen = false
+    vm.searchQuery = ""
+    reader.clear()
+}
+
 @Composable
 private fun SearchBar(vm: GleeViewModel, reader: ReaderController) {
     val focus = remember { FocusRequester() }
@@ -304,11 +332,7 @@ private fun SearchBar(vm: GleeViewModel, reader: ReaderController) {
     val find: (Boolean) -> Unit = { forward ->
         if (vm.editing && !vm.narrowPreview) vm.findInEditor(vm.searchQuery, forward) else reader.find(vm.searchQuery, forward)
     }
-    val close = {
-        vm.searchOpen = false
-        vm.searchQuery = ""
-        reader.clear()
-    }
+    val close = { closeSearch(vm, reader) }
     GlassSurface(Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
             Icon(Icons.Rounded.Search, null, Modifier.padding(start = 12.dp))

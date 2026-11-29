@@ -1,5 +1,6 @@
 /*
- * Persistencia de la app: ajustes, recientes, carpetas, posiciones y paletas.
+ * Persistencia de la app: ajustes, recientes, carpetas, posiciones, paletas y
+ * el borrador de cambios sin guardar.
  *
  * Equivalente de settings.py, recent.py, positions.py y palettes.py de
  * escritorio. Todo son archivos JSON en la carpeta privada de la app
@@ -7,6 +8,7 @@
  *
  *   settings.json   AppSettings (tema, último archivo, recientes, carpetas...)
  *   positions.json  PositionBook de :core (seguir donde lo dejé)
+ *   draft.json      Draft: cambios sin guardar, por si Android cierra la app
  *   palettes/<id>.json «Mis paletas», un archivo por paleta, mismo formato que en
  *                   escritorio (se pueden importar y exportar entre los dos)
  *
@@ -37,6 +39,23 @@ const val MAX_FOLDERS = 10
 @Serializable
 data class Entry(val uri: String, val name: String)
 
+/**
+ * Cambios sin guardar del documento abierto. Se escribe en onPause, para no
+ * perderlos si Android cierra la app en segundo plano, y se recupera al volver.
+ */
+@Serializable
+data class Draft(
+    /** URI del documento, o "" si es nuevo y aún no tiene archivo. */
+    val uri: String = "",
+    val name: String = "Sin título",
+    /** Texto con los cambios. */
+    val text: String = "",
+    /** Texto tal como está guardado en el archivo (para saber si hay cambios). */
+    val savedText: String = "",
+    val cursor: Int = 0,
+    val editing: Boolean = true,
+)
+
 @Serializable
 data class AppSettings(
     /** Último tema aplicado (themeToJson). Vacío la primera vez: color normal al azar. */
@@ -58,6 +77,7 @@ class Store(context: Context) {
     private val dir: File = context.filesDir
     private val settingsFile = File(dir, "settings.json")
     private val positionsFile = File(dir, "positions.json")
+    private val draftFile = File(dir, "draft.json")
     private val palettesDir = File(dir, "palettes")
 
     private val json = Json {
@@ -71,9 +91,20 @@ class Store(context: Context) {
 
     fun saveSettings(settings: AppSettings) = writeAtomic(settingsFile, json.encodeToString(AppSettings.serializer(), settings))
 
+    fun loadDraft(): Draft? =
+        runCatching { json.decodeFromString(Draft.serializer(), draftFile.readText()) }.getOrNull()
+
+    fun saveDraft(draft: Draft) = writeAtomic(draftFile, json.encodeToString(Draft.serializer(), draft))
+
+    fun clearDraft() {
+        draftFile.delete()
+    }
+
     fun loadPositions(): PositionBook = PositionBook.fromJson(runCatching { positionsFile.readText() }.getOrNull())
 
-    fun savePositions(book: PositionBook) = writeAtomic(positionsFile, book.toJson())
+    fun savePositions(book: PositionBook) = savePositionsJson(book.toJson())
+
+    fun savePositionsJson(json: String) = writeAtomic(positionsFile, json)
 
     // ------------------------------------------------------------ Mis paletas
 

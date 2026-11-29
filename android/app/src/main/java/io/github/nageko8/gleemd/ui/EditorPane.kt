@@ -48,8 +48,18 @@ private data class MdColors(
 
 /** Resaltado de Markdown por expresiones regulares (sin tocar el texto). */
 private class MarkdownHighlight(private val c: MdColors) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(highlight(text.text), OffsetMapping.Identity)
+    // Compose llama a filter() en cada recomposición, aunque el texto no cambie
+    // (por ejemplo, al mover el cursor): se guarda el último resultado.
+    private var lastText: String? = null
+    private var lastResult: AnnotatedString? = null
+
+    override fun filter(text: AnnotatedString): TransformedText {
+        val result = lastResult?.takeIf { lastText == text.text } ?: highlight(text.text).also {
+            lastText = text.text
+            lastResult = it
+        }
+        return TransformedText(result, OffsetMapping.Identity)
+    }
 
     private fun highlight(src: String): AnnotatedString = buildAnnotatedString {
         append(src)

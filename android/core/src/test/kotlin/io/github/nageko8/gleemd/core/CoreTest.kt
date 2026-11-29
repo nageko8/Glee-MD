@@ -114,6 +114,20 @@ class MarkdownTest {
         assertTrue("hljs-light.css" in doc)
         assertTrue("hljs-dark.css" in render("x", p.copy(dark = true)))
     }
+
+    @Test fun soloSeEjecutanLosScriptsDeLaApp() {
+        val p = findTheme("azul")!!.palette(false)
+        val doc = render("<script>alert(1)</script>\n\n<img src=x onerror=alert(2)>", p)
+        val nonce = Regex("'nonce-([^']+)'").find(doc)!!.groupValues[1]
+        assertTrue("Content-Security-Policy" in doc)
+        assertTrue("connect-src 'none'" in doc)
+        assertTrue("script-src 'nonce-$nonce'" in doc)
+        // Los dos scripts de la app llevan el nonce; el del documento no.
+        assertEquals(2, doc.windowed("<script nonce=\"$nonce\"".length).count { it == "<script nonce=\"$nonce\"" })
+        assertTrue("<script>alert(1)</script>" in doc)
+        // Cada documento tiene un nonce distinto.
+        assertTrue(nonce !in render("x", p))
+    }
 }
 
 class PositionsTest {
