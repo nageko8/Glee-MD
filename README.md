@@ -58,6 +58,15 @@ del sistema.
 - Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana
   y el panel, y los enlaces a otros `.md` se abren dentro de la app.
 
+## Android
+
+En [`android/`](android/README.md) está el port nativo para Android, hecho en
+Kotlin con Jetpack Compose y Material 3. Tiene las mismas opciones: lectura y
+edición, temas y Mis paletas (con el mismo JSON), panel lateral con recientes y
+carpetas, búsqueda y seguir donde lo dejaste. Las opciones del menú superior
+están en un **dock de cristal** que aparece con un toque sobre el documento. El
+APK de prueba sale del workflow **Android** de GitHub Actions.
+
 ## Capturas
 
 **Pantalla de bienvenida** la primera vez: crear un `.md`, abrir una carpeta o abrir un archivo (tema Azul):

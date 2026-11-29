@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Primer plano del icono adaptable: la «M↓» de data/gleemd.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="128"
+    android:viewportHeight="128">
+    <group
+        android:pivotX="64"
+        android:pivotY="64"
+        android:scaleX="0.62"
+        android:scaleY="0.62">
+        <path
+            android:fillColor="#4D3F6B"
+            android:pathData="M28,90V38h12l12,16 12,-16h12v52H64V58L52,74 40,58v32z" />
+        <path
+            android:fillColor="#4D3F6B"
+            android:pathData="M90,38h12v30h12l-18,22 -18,-22h12z" />
+    </group>
+</vector>
