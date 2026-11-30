@@ -23,6 +23,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.nageko8.gleemd.core.EditHistory
+import io.github.nageko8.gleemd.core.HeadingInfo
 import io.github.nageko8.gleemd.core.Snapshot
 import io.github.nageko8.gleemd.core.Theme
 import io.github.nageko8.gleemd.core.randomNormal
@@ -125,6 +126,10 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     var dockVisible by mutableStateOf(true)
     var dockExpanded by mutableStateOf(false)
     var drawerOpen by mutableStateOf(false)
+    /** Títulos del documento (índice del panel). Los calcula GleeApp junto al HTML. */
+    var headings by mutableStateOf<List<HeadingInfo>>(emptyList())
+    /** Id del título de la sección que se está leyendo ("" = ninguno). */
+    var currentHeading by mutableStateOf("")
     var searchOpen by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
     var themesOpen by mutableStateOf(false)
@@ -551,6 +556,8 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     fun clearRecents() = updateSettings { it.copy(recents = emptyList()) }
 
     fun setRecentsExpanded(value: Boolean) = updateSettings { it.copy(recentsExpanded = value) }
+
+    fun setSidebarTab(tab: String) = updateSettings { it.copy(sidebarTab = tab) }
 
     /** «Continuar con…» de la bienvenida: último documento leído. */
     val continueEntry: Entry?

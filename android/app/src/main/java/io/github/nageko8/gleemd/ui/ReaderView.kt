@@ -11,6 +11,9 @@
  *    puente `GleeBridge`: un toque fuera de un enlace (muestra u oculta el
  *    dock), cada desplazamiento (seguir donde lo dejé) y los enlaces.
  *  * Buscar texto con findAllAsync (ReaderController).
+ *  * Índice: el script avisa del título que se lee (onHeading) y
+ *    ReaderController.goTo(id) salta a uno con evaluateJavascript (lo inyecta
+ *    la app, así que la Content-Security-Policy del documento no lo bloquea).
  */
 package io.github.nageko8.gleemd.ui
 
@@ -28,7 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.InputStream
 
-/** Acceso al WebView desde fuera (buscar). */
+/** Acceso al WebView desde fuera (buscar, saltar a un título). */
 class ReaderController {
     var webView: WebView? = null
     private var lastQuery = ""
@@ -49,6 +52,12 @@ class ReaderController {
         lastQuery = ""
         webView?.clearMatches()
     }
+
+    /** Salta al título con id [id] (índice del panel). */
+    fun goTo(id: String) {
+        val quoted = org.json.JSONObject.quote(id)
+        webView?.evaluateJavascript("window.gleeGoTo && window.gleeGoTo($quoted)", null)
+    }
 }
 
 /** Métodos que llama el JavaScript del documento (en un hilo del WebView). */
@@ -58,6 +67,7 @@ private class Bridge(
     private val scrollCallback: (Double) -> Unit,
     private val scrollingCallback: () -> Unit,
     private val linkCallback: (String) -> Unit,
+    private val headingCallback: (String) -> Unit,
 ) {
     @JavascriptInterface
     fun onTap() {
@@ -78,6 +88,11 @@ private class Bridge(
     fun openLink(href: String) {
         view.post { linkCallback(href) }
     }
+
+    @JavascriptInterface
+    fun onHeading(id: String) {
+        view.post { headingCallback(id) }
+    }
 }
 
 private const val HOST = "gleemd.local"
@@ -93,12 +108,14 @@ fun ReaderView(
     onScroll: (Double) -> Unit = {},
     onScrolling: () -> Unit = {},
     onLink: (String) -> Unit = {},
+    onHeading: (String) -> Unit = {},
     openResource: (String) -> Pair<String, InputStream>? = { null },
 ) {
     val tap by rememberUpdatedState(onTap)
     val scroll by rememberUpdatedState(onScroll)
     val scrolling by rememberUpdatedState(onScrolling)
     val link by rememberUpdatedState(onLink)
+    val heading by rememberUpdatedState(onHeading)
     val resource by rememberUpdatedState(openResource)
 
     AndroidView(
@@ -140,7 +157,7 @@ fun ReaderView(
                     }
                 }
                 addJavascriptInterface(
-                    Bridge(this, { tap() }, { scroll(it) }, { scrolling() }, { link(it) }),
+                    Bridge(this, { tap() }, { scroll(it) }, { scrolling() }, { link(it) }, { heading(it) }),
                     "GleeBridge",
                 )
                 controller?.webView = this

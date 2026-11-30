@@ -7,12 +7,15 @@
  *    toque pliega o despliega una carpeta o abre un archivo. Mantener pulsada
  *    una carpeta raíz → Quitar del panel. + añade otra carpeta y ↻ las vuelve
  *    a escanear.
+ *  * Pestañas «Archivos» (lo anterior) e «Índice»: los títulos del documento
+ *    con sangría por nivel; un toque cierra el panel y salta al título, y la
+ *    sección que se lee va resaltada. Se recuerda la última pestaña.
  *
  * Se abre con ☰ en la barra superior, con «Panel» en el dock o deslizando
  * desde el borde izquierdo (esto último solo con el dock a la vista, para que
  * no se abra sin querer al leer).
  */
-@file:OptIn(ExperimentalFoundationApi::class)
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 
 package io.github.nageko8.gleemd.ui
 
@@ -21,6 +24,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -34,6 +38,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -47,11 +52,14 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,9 +78,13 @@ import io.github.nageko8.gleemd.GleeViewModel
 import io.github.nageko8.gleemd.data.MAX_SIDEBAR_RECENTS
 import io.github.nageko8.gleemd.data.Node
 
+/**
+ * @param onHeading toque en un título del índice (la app cierra el panel y salta).
+ */
 @Composable
-fun Sidebar(vm: GleeViewModel, actions: DockActions) {
+fun Sidebar(vm: GleeViewModel, actions: DockActions, onHeading: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val tab = if (vm.settings.sidebarTab == "toc") 1 else 0
     ModalDrawerSheet(
         drawerContainerColor = scheme.surfaceContainerLow.copy(alpha = 0.94f),
         // Con un fondo translúcido Material no sabe qué color va encima y usa
@@ -80,15 +93,48 @@ fun Sidebar(vm: GleeViewModel, actions: DockActions) {
         drawerShape = RoundedCornerShape(topEnd = 32.dp, bottomEnd = 32.dp),
         windowInsets = WindowInsets(0, 0, 0, 0),
     ) {
-        LazyColumn(
-            Modifier
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .padding(horizontal = 12.dp),
-        ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            recents(vm)
-            folders(vm, actions)
-            item { Spacer(Modifier.height(24.dp)) }
+        Column(Modifier.windowInsetsPadding(WindowInsets.systemBars)) {
+            SecondaryTabRow(
+                selectedTabIndex = tab,
+                containerColor = Color.Transparent,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(top = 8.dp),
+            ) {
+                Tab(selected = tab == 0, onClick = { vm.setSidebarTab("files") }, text = { Text("Archivos") })
+                Tab(selected = tab == 1, onClick = { vm.setSidebarTab("toc") }, text = { Text("Índice") })
+            }
+            LazyColumn(Modifier.padding(horizontal = 12.dp)) {
+                item { Spacer(Modifier.height(8.dp)) }
+                if (tab == 0) {
+                    recents(vm)
+                    folders(vm, actions)
+                } else {
+                    toc(vm, onHeading)
+                }
+                item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+/** Índice: los títulos del documento con sangría según el nivel. */
+private fun LazyListScope.toc(vm: GleeViewModel, onHeading: (String) -> Unit) {
+    val headings = vm.headings
+    when {
+        vm.doc == null -> item { Hint("Abre un documento para ver su índice") }
+        headings.isEmpty() -> item { Hint("Este documento no tiene títulos") }
+        else -> {
+            val minLevel = headings.minOf { it.level }
+            itemsIndexed(headings, key = { i, h -> "h:$i:" + h.id }) { _, h ->
+                Row_(
+                    icon = null,
+                    label = h.title,
+                    selected = h.id == vm.currentHeading,
+                    depth = h.level - minLevel,
+                    onClick = { onHeading(h.id) },
+                    onLongClick = null,
+                    bold = h.level == minLevel,
+                )
+            }
         }
     }
 }
@@ -207,7 +253,7 @@ private fun SectionHeader(
 /** Fila del panel (reciente, carpeta o archivo), con sangría según la profundidad. */
 @Composable
 private fun Row_(
-    icon: ImageVector,
+    icon: ImageVector?,
     label: String,
     selected: Boolean,
     depth: Int,
@@ -224,7 +270,7 @@ private fun Row_(
             .fillMaxWidth()
             .padding(vertical = 1.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (selected) scheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = (12 + depth * 16).dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
     ) {
@@ -237,8 +283,10 @@ private fun Row_(
             )
             Spacer(Modifier.width(4.dp))
         }
-        Icon(icon, null, modifier = Modifier.size(20.dp), tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
-        Spacer(Modifier.width(12.dp))
+        if (icon != null) {
+            Icon(icon, null, modifier = Modifier.size(20.dp), tint = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+        }
         Text(
             label,
             maxLines = 1,

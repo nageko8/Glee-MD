@@ -105,6 +105,27 @@ class MarkdownTest {
         assertTrue("id=\"dos-dos\"" in html, html)
     }
 
+    @Test fun titulosConIdsDelHtml() {
+        val (html, headings) = Markdown.convert(
+            "[TOC]\n\n# Uno\n\nTexto.\n\n### Tres & *más* `código`\n\n## Uno\n\n```\n# no es título\n```\n",
+        )
+        assertEquals(listOf(1, 3, 2), headings.map { it.level })
+        assertEquals("Uno", headings[0].title)
+        assertEquals("Tres & más código", headings[1].title)
+        assertTrue(headings[0].id != headings[2].id)
+        for (h in headings) {
+            assertTrue("id=\"${h.id}\"" in html, html)
+            assertTrue("href=\"#${escape(h.id)}\"" in html, html)
+        }
+        assertEquals(emptyList<HeadingInfo>(), Markdown.headings("Solo un párrafo."))
+    }
+
+    @Test fun documentoAvisaDelTituloActual() {
+        val doc = render("# Hola", findTheme("azul")!!.palette(false))
+        assertTrue("bridge.onHeading" in doc)
+        assertTrue("window.gleeGoTo" in doc)
+    }
+
     @Test fun documentoConTemaYScroll() {
         val p = findTheme("azul")!!.palette(false)
         val doc = render("hola <b>", p, "a<b>.md", 0.5)

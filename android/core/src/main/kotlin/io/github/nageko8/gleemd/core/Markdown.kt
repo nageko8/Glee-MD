@@ -21,6 +21,10 @@
  * (fracción 0-1 del recorrido, así sirve aunque se gire la pantalla o cambie
  * el tamaño de letra) y un script que la restaura y avisa de cada cambio a la
  * app por el puente `GleeBridge` (ver ReaderView.kt).
+ *
+ * Índice: Markdown.convert() devuelve también los títulos (HeadingInfo, con los
+ * mismos ids que el HTML). El script avisa por `GleeBridge.onHeading` del título
+ * de la sección que se lee y define `gleeGoTo(id)` para saltar a uno.
  */
 package io.github.nageko8.gleemd.core
 
@@ -42,6 +46,9 @@ import org.commonmark.node.Text
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
 
+/** Un título del documento: nivel (1 = `#`), texto plano e id en el HTML. */
+data class HeadingInfo(val level: Int, val title: String, val id: String)
+
 object Markdown {
     private val extensions: List<Extension> = listOf(
         TablesExtension.create(),
@@ -55,19 +62,31 @@ object Markdown {
     private val renderer: HtmlRenderer = HtmlRenderer.builder().extensions(extensions).build()
 
     /** Markdown → HTML del cuerpo (sin `<html>` ni `<head>`). */
-    fun toHtml(text: String): String {
+    fun toHtml(text: String): String = convert(text).first
+
+    /**
+     * Markdown → HTML del cuerpo y títulos del documento (para el índice del
+     * panel). Los ids de los títulos son los mismos que lleva el HTML.
+     */
+    fun convert(text: String): Pair<String, List<HeadingInfo>> {
         val document = parser.parse(text)
-        replaceToc(document)
-        return renderer.render(document)
+        val headings = replaceToc(document)
+        return renderer.render(document) to headings
     }
 
-    /** Sustituye cada párrafo que solo contiene `[TOC]` por un índice de encabezados. */
-    private fun replaceToc(document: Node) {
-        val headings = mutableListOf<Heading>()
+    /** Solo los títulos de [text]. */
+    fun headings(text: String): List<HeadingInfo> = convert(text).second
+
+    /**
+     * Sustituye cada párrafo que solo contiene `[TOC]` por un índice de
+     * encabezados. Devuelve los títulos del documento.
+     */
+    private fun replaceToc(document: Node): List<HeadingInfo> {
+        val nodes = mutableListOf<Heading>()
         val tocs = mutableListOf<Paragraph>()
         document.accept(object : AbstractVisitor() {
             override fun visit(heading: Heading) {
-                headings += heading
+                nodes += heading
             }
 
             override fun visit(paragraph: Paragraph) {
@@ -76,16 +95,18 @@ object Markdown {
                 else visitChildren(paragraph)
             }
         })
-        if (tocs.isEmpty()) return
         // Los mismos ids que pone HeadingAnchorExtension (mismo generador y orden).
         val ids = IdGenerator.builder().build()
+        val headings = nodes.map { h ->
+            val title = plainText(h)
+            HeadingInfo(h.level, title, ids.generateId(title))
+        }
+        if (tocs.isEmpty()) return headings
         val html = buildString {
             append("<div class=\"toc\"><ul>")
             for (h in headings) {
-                val title = plainText(h)
-                val id = ids.generateId(title)
                 append("<li style=\"margin-left:${(h.level - 1) * 1.2}em\"><a href=\"#")
-                append(escape(id)).append("\">").append(escape(title)).append("</a></li>")
+                append(escape(h.id)).append("\">").append(escape(h.title)).append("</a></li>")
             }
             append("</ul></div>")
         }
@@ -95,6 +116,7 @@ object Markdown {
             p.insertBefore(block)
             p.unlink()
         }
+        return headings
     }
 
     private fun plainText(node: Node): String = buildString {
@@ -181,6 +203,26 @@ $body
     var now = Date.now();
     if (!mine && now - lastHint > 400) { lastHint = now; bridge.onScrolling(); }
   }, { passive: true });
+  // Índice: avisar del título de la sección que se lee (el último que ha
+  // pasado por arriba) y saltar a un título desde la app (gleeGoTo).
+  var currentHeading = null, spyPending = false;
+  function spy() {
+    spyPending = false;
+    var found = "";
+    var list = document.querySelectorAll("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]");
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].getBoundingClientRect().top <= 80) found = list[i].id; else break;
+    }
+    if (found !== currentHeading) { currentHeading = found; if (bridge) bridge.onHeading(found); }
+  }
+  function scheduleSpy() { if (!spyPending) { spyPending = true; window.requestAnimationFrame(spy); } }
+  window.addEventListener("scroll", scheduleSpy, { passive: true });
+  window.addEventListener("load", scheduleSpy);
+  scheduleSpy();
+  window.gleeGoTo = function (id) {
+    var el = document.getElementById(id);
+    if (el) { target = 0; el.scrollIntoView({ block: "start" }); }
+  };
   // Un toque fuera de un enlace muestra u oculta el dock; los enlaces los decide la app.
   document.addEventListener("click", function (e) {
     var a = e.target.closest ? e.target.closest("a") : null;

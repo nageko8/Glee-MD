@@ -137,6 +137,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.sidebar.connect("refresh-requested", lambda _s: self.app.rescan_folders())
         self.sidebar.connect("folder-removed", lambda _s, p: self.app.remove_folder(p))
         self.sidebar.connect("folder-toggled", self._on_folder_toggled)
+        self.sidebar.connect("heading-activated", lambda _s, h: self.viewer.scroll_to_heading(h))
+        self.sidebar.connect("page-changed", self._on_sidebar_page_changed)
         self.sidebar.set_recents_expanded(self.app.settings.sidebar_recents_expanded)
 
         self.welcome = WelcomePage()
@@ -149,6 +151,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.viewer = Viewer()
         self.viewer.connect("open-file", lambda _v, p: self.request_open(p))
         self.viewer.connect("scroll-changed", self._on_viewer_scrolled)
+        self.viewer.connect("heading-changed", lambda _v, h: self.sidebar.set_current_heading(h))
 
         self.inner_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self.inner_paned.get_style_context().add_class("pastel-paned")
@@ -176,6 +179,8 @@ class MainWindow(Gtk.ApplicationWindow):
         root.show_all()
         # Estado inicial de las partes que pueden estar ocultas.
         self.sidebar.set_visible(self.app.settings.sidebar_visible)
+        # Tras show_all: un Gtk.Stack solo muestra páginas ya visibles.
+        self.sidebar.set_page(self.app.settings.sidebar_page)
         self.editor.set_visible(False)
 
     # ================================================================ acciones
@@ -234,6 +239,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_edit_mode(False)
         self.refresh_welcome()
         self.content_stack.set_visible_child_name("welcome")
+        self.sidebar.set_headings([], has_document=False)
         self._update_title()
         self.refresh_sidebar()
 
@@ -409,7 +415,9 @@ class MainWindow(Gtk.ApplicationWindow):
         text = self.editor.get_text()
         title = os.path.basename(self.path) if self.path else "Sin título"
         scroll = self.viewer.scroll_y if keep_scroll else 0.0
-        html = renderer.render(text, self.app.current_palette(), title, scroll)
+        body, headings = renderer.convert(text)
+        html = renderer.build_document(body, self.app.current_palette(), title, scroll)
+        self.sidebar.set_headings(headings)
         base_dir = os.path.dirname(self.path) if self.path else None
         self.viewer.load(html, base_dir, keep_scroll)
 
@@ -509,6 +517,10 @@ class MainWindow(Gtk.ApplicationWindow):
         )
         if self.is_welcome:
             self.refresh_welcome()
+
+    def _on_sidebar_page_changed(self, _sidebar, page: str) -> None:
+        self.app.settings.sidebar_page = page
+        self.app.save_settings()
 
     def _on_recents_toggled(self, _sidebar, expanded: bool) -> None:
         self.app.settings.sidebar_recents_expanded = expanded
