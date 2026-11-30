@@ -458,3 +458,10 @@ def test_positions_tolerates_bad_files(tmp_path):
     store = PositionStore(path)
     assert list(store.items) == ["/ok.md"]
     assert store.get("/ok.md").scroll == 10.0
+
+
+def test_first_run_theme_is_a_pastel_from_the_pack():
+    for seed in range(1, 30):
+        assert themes.pick_pastel(seed) in themes.PASTEL_THEMES
+    assert themes.pick_pastel(3) == themes.pick_pastel(3)
+    assert len({themes.pick_pastel(seed).id for seed in range(1, 60)}) > 1

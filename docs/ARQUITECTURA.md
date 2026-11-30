@@ -137,13 +137,13 @@ Ver → Modo oscuro ─▶ app.dark (estado "b") ─▶ GleeApp.dark ───�
                                                                                 │     └─ cada ventana: apply_theme()
                                                                                 │           ├─ editor.set_dark()
                                                                                 │           └─ render()  (CSS de la vista)
-Arranque ─▶ GleeApp.theme = theme_from_dict(settings.theme) o random_normal() ──┘
+Arranque ─▶ GleeApp.theme = theme_from_dict(settings.theme) o pick_pastel() ────┘
 ```
 
 La paleta activa es siempre `GleeApp.theme.palette(GleeApp.dark)`. El último
 tema aplicado se guarda en `config.json` (clave `theme`, con `themes.theme_to_dict`;
 en una paleta propia van también sus colores, así sobrevive aunque se borre su
-archivo). La primera vez se usa un color normal al azar. El modo oscuro no se
+archivo). La primera vez se usa un tema pastel al azar (`pick_pastel`). El modo oscuro no se
 guarda: se toma del sistema.
 
 ### Paletas del usuario («Mis paletas»)
@@ -324,6 +324,7 @@ mano. Lista de comprobación rápida:
 11. Temas: Aleatorizar → Guardar… → cierra y reabre la app: sigue el mismo tema y aparece en Mis paletas. Editar… cambia colores (prueba Claro y Oscuro). Exportar, Eliminar e Importar el `.json` exportado.
 12. Seguir donde lo dejé: en `docs/ejemplo.md` baja hasta la mitad, abre otro archivo y vuelve: debe estar en el mismo punto. Cierra la app y reábrela: igual. En `Ctrl+E` pon el cursor en una línea, cambia de archivo y vuelve: el cursor sigue ahí.
 13. Índice: en `docs/ejemplo.md`, pestaña Índice del panel: títulos anidados. Un clic salta a la sección; al desplazarse, el resaltado sigue a la sección. Con `Ctrl+E`, escribe un `## Nuevo`: aparece en el índice. Cambia de archivo y `Ctrl+W`: el índice cambia y se vacía. Cierra con la pestaña Índice elegida y reabre: sigue en Índice.
+14. Primera vez (`XDG_CONFIG_HOME` en una carpeta vacía): arranca con un tema del pack Pastel; en Ver → Temas… está marcado.
 
 ## App Android (`android/`)
 
@@ -346,7 +347,7 @@ Proyecto Gradle con dos módulos:
 | `welcome.py` | `ui/Welcome.kt` | |
 | `viewer.py` | `ui/ReaderView.kt` | WebView con base `https://gleemd.local/doc/…`. `shouldInterceptRequest` sirve los assets y las imágenes de la carpeta. Puente JS `GleeBridge`: toque, scroll y enlaces. |
 | `editor.py` | `ui/EditorPane.kt` | `BasicTextField` con resaltado por `VisualTransformation`. |
-| menú superior | `ui/Dock.kt` | Dock de cristal que aparece con un toque. |
+| menú superior | `ui/Dock.kt` | Dock opaco que aparece con un toque. |
 | `themes_dialog.py`, `palette_editor.py` | `ui/ThemesSheet.kt` | `ModalBottomSheet`, editor de colores y avisos de contraste. |
 | `themes.gtk_css()` | `ui/GleeTheme.kt` | `ColorScheme` de M3 desde la paleta, o paleta desde Material You. |
 
@@ -382,6 +383,8 @@ Lista de comprobación en Android (con el APK del CI):
 9. Cambios sin guardar con «No conservar actividades» activado en Opciones de desarrollador: al volver a la app, los cambios siguen ahí.
 10. Un `.md` con `<script>` o `onerror=`: no se ejecuta nada.
 11. Índice: pestaña Índice del panel con los títulos; un toque cierra el panel y salta a la sección; al desplazarse, se resalta la sección actual. Sin documento o sin títulos, aviso. Se recuerda la pestaña.
+12. Leyendo un documento, deja el móvil quieto más tiempo que el apagado de pantalla: no se apaga. En edición, en la bienvenida o con la app en segundo plano sí se apaga. El dock, la barra superior y la búsqueda son opacos; la bienvenida tiene el fondo de un solo color.
+13. Primera vez (borra los datos de la app): arranca con un tema pastel al azar.
 
 ## Empaquetado
 

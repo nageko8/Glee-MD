@@ -144,8 +144,8 @@ class GleeApp(Gtk.Application):
         #: Lo que dice el sistema ahora mismo (se actualiza al cambiar).
         self._system_dark = False
         #: Tema activo. En do_startup se carga el último aplicado
-        #: (settings.theme); la primera vez es un color normal al azar.
-        self.theme: themes.Theme = themes.random_normal()
+        #: (settings.theme); la primera vez es un tema pastel al azar.
+        self.theme: themes.Theme = themes.pick_pastel()
         #: Paletas del usuario (Ver → Temas… → Mis paletas).
         self.palettes: PaletteStore | None = None
 

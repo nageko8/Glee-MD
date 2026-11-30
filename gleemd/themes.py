@@ -5,10 +5,10 @@ Familias de temas
 Un :class:`Theme` pertenece a una de cuatro familias (``Theme.family``):
 
 * ``"normal"``: **colores comunes**, con saturación media-alta (azul, verde,
-  rojo...). Están en :data:`NORMAL_THEMES`. La primera vez que se abre la
-  app usa un color normal **aleatorio** (:func:`random_normal`).
+  rojo...). Están en :data:`NORMAL_THEMES`.
 * ``"pastel"``: colores suaves, muy claros en modo claro. Están en
-  :data:`PASTEL_THEMES`.
+  :data:`PASTEL_THEMES`. La primera vez que se abre la app usa uno de ellos
+  elegido **al azar** (:func:`pick_pastel`).
 * ``"random"``: **paleta aleatoria**, en la que *cada* color (fondo, texto,
   títulos, enlaces, acento) tiene su propio tono al azar. Es lo que genera
   el botón "Aleatorizar" del diálogo de temas (:func:`random_palette`).
@@ -376,9 +376,14 @@ def random_hue(seed: int) -> float:
 
 
 def random_normal(seed: int | None = None) -> Theme:
-    """Tema de color normal con tono al azar. Es el tema con el que arranca la app."""
+    """Tema de color normal con tono al azar."""
     seed = new_seed() if seed is None else seed
     return Theme(RANDOM_NORMAL_ID, "Color aleatorio", FAMILY_NORMAL, random_hue(seed), seed=seed)
+
+
+def pick_pastel(seed: int | None = None) -> Theme:
+    """Uno de los temas de :data:`PASTEL_THEMES` al azar: el de la primera vez."""
+    return random.Random(seed).choice(PASTEL_THEMES)
 
 
 def random_palette(seed: int | None = None) -> Theme:
