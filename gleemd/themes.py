@@ -586,6 +586,8 @@ def gtk_css(p: Palette) -> str:
 .pastel-sidebar treeview.view:hover {{ background-color: alpha({p.accent}, 0.55); }}
 .pastel-sidebar treeview.view:selected {{ background-color: {p.accent}; color: {p.text}; }}
 .pastel-sidebar treeview.view.expander {{ color: {p.muted}; }}
+.pastel-sidebar stackswitcher button {{ padding: 2px 10px; }}
+.pastel-sidebar stackswitcher button:checked {{ background-color: {p.accent}; color: {p.text}; }}
 .pastel-welcome {{ background-color: {p.bg}; color: {p.text}; }}
 .pastel-welcome .welcome-title {{ color: {p.heading}; font-size: 24pt; font-weight: bold; }}
 .pastel-welcome .welcome-muted {{ color: {p.muted}; }}

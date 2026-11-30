@@ -100,7 +100,8 @@ import io.github.nageko8.gleemd.BuildConfig
 import io.github.nageko8.gleemd.DiscardChoice
 import io.github.nageko8.gleemd.GleeViewModel
 import io.github.nageko8.gleemd.UiEvent
-import io.github.nageko8.gleemd.core.render
+import io.github.nageko8.gleemd.core.Markdown
+import io.github.nageko8.gleemd.core.buildDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -190,7 +191,7 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
         val showChrome = vm.dockVisible || vm.editing || vm.doc == null || vm.searchOpen
         ModalNavigationDrawer(
             drawerState = drawer,
-            drawerContent = { Sidebar(vm, actions) },
+            drawerContent = { Sidebar(vm, actions, onHeading = { id -> vm.drawerOpen = false; reader.goTo(id) }) },
             scrimColor = Color.Black.copy(alpha = 0.28f),
             // Deslizar abre el panel solo con el dock a la vista: leyendo, un
             // desplazamiento algo diagonal lo abría y cortaba el scroll del
@@ -213,7 +214,12 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                             val text = vm.previewText
                             val title = vm.doc?.name.orEmpty()
                             val scroll = vm.scrollFraction
-                            value = withContext(Dispatchers.Default) { render(text, palette, title, scroll) }
+                            val (page, headings) = withContext(Dispatchers.Default) {
+                                val (body, found) = Markdown.convert(text)
+                                buildDocument(body, palette, title, scroll) to found
+                            }
+                            if (headings != vm.headings) vm.headings = headings
+                            value = page
                         }
                         val readerView: @Composable (Modifier) -> Unit = { m ->
                             ReaderView(
@@ -225,6 +231,7 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                                 onScroll = vm::onScroll,
                                 onScrolling = { if (!vm.editing && !vm.searchOpen) { vm.dockVisible = false; vm.dockExpanded = false } },
                                 onLink = vm::onLink,
+                                onHeading = { vm.currentHeading = it },
                                 openResource = vm::openResource,
                             )
                         }

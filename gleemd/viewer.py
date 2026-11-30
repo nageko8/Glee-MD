@@ -18,11 +18,15 @@ Responsabilidades:
   - cualquier otra cosa (http, mailto, PDF...) → se abre con la aplicación
     predeterminada del sistema. El WebView nunca sale del documento.
 
+* Índice: el script del documento avisa por el canal ``heading`` del título
+  que se está leyendo (señal ``heading-changed``) y :meth:`Viewer.scroll_to_heading`
+  salta a un título por su id.
 * Buscar texto (Ctrl+F en modo lectura) con el ``FindController`` de WebKit.
 """
 
 from __future__ import annotations
 
+import json
 import os
 from urllib.parse import unquote, urldefrag, urlparse
 
@@ -39,11 +43,14 @@ class Viewer(Gtk.ScrolledWindow):
     Señales:
         open-file(path: str): se ha pulsado un enlace a un archivo Markdown local.
         scroll-changed(y: float): el usuario ha desplazado el documento.
+        heading-changed(id: str): cambia el título de la sección que se lee
+            ("" si aún no se ha pasado ninguno).
     """
 
     __gsignals__ = {
         "open-file": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
         "scroll-changed": (GObject.SignalFlags.RUN_FIRST, None, (float,)),
+        "heading-changed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     def __init__(self):
@@ -57,6 +64,8 @@ class Viewer(Gtk.ScrolledWindow):
         self._content_manager = WebKit2.UserContentManager()
         self._content_manager.connect("script-message-received::scroll", self._on_scroll_message)
         self._content_manager.register_script_message_handler("scroll")
+        self._content_manager.connect("script-message-received::heading", self._on_heading_message)
+        self._content_manager.register_script_message_handler("heading")
 
         self.webview = WebKit2.WebView.new_with_user_content_manager(self._content_manager)
         settings = self.webview.get_settings()
@@ -119,6 +128,31 @@ class Viewer(Gtk.ScrolledWindow):
         if y != self._scroll_y:
             self._scroll_y = y
             self.emit("scroll-changed", y)
+
+    # ---------------------------------------------------------------- índice
+
+    def _on_heading_message(self, _manager, message) -> None:
+        value = message.get_js_value() if hasattr(message, "get_js_value") else message
+        try:
+            heading_id = str(value.to_string())
+        except (TypeError, ValueError):
+            return
+        self.emit("heading-changed", heading_id)
+
+    def scroll_to_heading(self, heading_id: str) -> None:
+        """Desplaza el documento hasta el título con id ``heading_id``.
+
+        El desplazamiento lo hace la página, así que el script de scroll
+        avisa como si fuera del usuario y la posición se guarda igual.
+        """
+        script = (
+            "(function () { var el = document.getElementById(%s);"
+            " if (el) el.scrollIntoView({block: 'start'}); })();" % json.dumps(heading_id)
+        )
+        if hasattr(self.webview, "evaluate_javascript"):  # WebKit2GTK ≥ 2.40
+            self.webview.evaluate_javascript(script, -1, None, None, None, None, None)
+        else:
+            self.webview.run_javascript(script, None, None, None)
 
     # ----------------------------------------------------------- navegación
 

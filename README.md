@@ -33,6 +33,10 @@ del sistema.
   - arrastrando su borde puedes cambiarle el ancho;
   - si lo arrastras hasta casi cerrarlo, se cierra del todo;
   - para volver a abrirlo, pulsa ☰ (o `F9`).
+- **Índice** del documento: en la pestaña **Índice** del panel lateral están los
+  títulos (`#`, `##`, `###`...) en árbol. Un clic salta a esa sección y, mientras
+  lees, se resalta la sección en la que estás. La pestaña **Archivos** tiene los
+  recientes y las carpetas; el panel recuerda la última pestaña que usaste.
 - **Temas** en una ventana emergente (**Ver → Temas…**, `Ctrl+T`). Al hacer
   clic en un tema se ve una vista previa, y se aplica al pulsar **Aplicar**:
   - **Colores**: Azul, Verde, Rojo, Naranja, Amarillo, Morado, Turquesa,
@@ -62,8 +66,8 @@ del sistema.
 
 En [`android/`](android/README.md) está el port nativo para Android, hecho en
 Kotlin con Jetpack Compose y Material 3. Tiene las mismas opciones: lectura y
-edición, temas y Mis paletas (con el mismo JSON), panel lateral con recientes y
-carpetas, búsqueda y seguir donde lo dejaste. Las opciones del menú superior
+edición, temas y Mis paletas (con el mismo JSON), panel lateral con recientes,
+carpetas e índice de títulos, búsqueda y seguir donde lo dejaste. Las opciones del menú superior
 están en un **dock de cristal** que aparece con un toque sobre el documento. El
 APK de prueba sale del workflow **Android** de GitHub Actions.
 
@@ -181,7 +185,7 @@ empezar con los valores por defecto.
 gleemd/
   app.py        aplicación: menú, atajos, temas, instancia única
   window.py     ventana: menú, panel, modos, abrir/guardar
-  sidebar.py    panel lateral: recientes y árbol de carpetas
+  sidebar.py    panel lateral: recientes, árbol de carpetas e índice
   welcome.py    pantalla de bienvenida
   viewer.py     vista de lectura (WebKit)
   editor.py     editor (GtkSourceView)

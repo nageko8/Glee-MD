@@ -71,6 +71,8 @@ data class AppSettings(
     /** Carpetas raíz plegadas en el panel. */
     val collapsedFolders: List<String> = emptyList(),
     val recentsExpanded: Boolean = true,
+    /** Pestaña del panel: "files" (recientes y carpetas) o "toc" (índice). */
+    val sidebarTab: String = "files",
 )
 
 class Store(context: Context) {

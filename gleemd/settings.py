@@ -64,6 +64,8 @@ class Settings:
     collapsed_folders: list = field(default_factory=list)
     #: Sección "Recientes" del panel desplegada.
     sidebar_recents_expanded: bool = True
+    #: Pestaña visible del panel: "files" (recientes y carpetas) o "toc" (índice).
+    sidebar_page: str = "files"
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":

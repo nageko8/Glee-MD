@@ -149,6 +149,31 @@ def test_render_is_stateless_between_calls():
     assert "footnote" not in second
 
 
+def test_convert_returns_headings_matching_html_ids():
+    body, headings = renderer.convert(
+        "# Uno\n\nTexto.\n\n### Tres & *más* `código`\n\n## Uno\n\n```\n# no es título\n```\n"
+    )
+    assert [h.level for h in headings] == [1, 3, 2]
+    assert headings[0].title == "Uno"
+    assert headings[1].title == "Tres & más código"
+    # Los títulos repetidos tienen ids distintos, los mismos que el HTML.
+    assert headings[0].id != headings[2].id
+    for heading in headings:
+        assert f'id="{heading.id}"' in body
+
+
+def test_convert_without_headings():
+    body, headings = renderer.convert("Solo un párrafo.")
+    assert headings == []
+    assert body == renderer.markdown_to_html("Solo un párrafo.")
+
+
+def test_render_document_reports_current_heading():
+    palette = themes.find_theme("rosa").palette(False)
+    doc = renderer.render("# Hola", palette)
+    assert "handlers.heading" in doc
+
+
 # ------------------------------------------------------------- configuración
 
 

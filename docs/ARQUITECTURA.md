@@ -169,6 +169,26 @@ sistema cambia de modo con la app abierta, `SystemTheme` emite `changed` y la
 app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 (`GleeApp._on_system_dark_changed`).
 
+### Índice del documento
+
+```
+render() ─▶ renderer.convert(texto) ─▶ (html, [Heading(level, title, id)])
+              └─▶ Sidebar.set_headings(títulos)   (no reconstruye si no cambian)
+clic en un título ─▶ Sidebar "heading-activated"(id) ─▶ Viewer.scroll_to_heading(id)
+                                                         └─ JS: getElementById(id).scrollIntoView()
+scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-changed"(id)
+                                                   └─▶ Sidebar.set_current_heading(id)
+```
+
+- Los ids salen de la extensión `toc` de Python-Markdown (`md.toc_tokens`), la
+  misma que los pone en el HTML, así que siempre coinciden.
+- La sección actual es el último título cuya parte de arriba ha pasado (con
+  80 px de margen) por arriba de la ventana; el script solo avisa cuando cambia.
+- El índice anida cada título bajo el anterior de nivel menor (un `###` tras un
+  `#` cuelga de él). Las pestañas «Archivos» / «Índice» son un
+  `Gtk.StackSwitcher`; la elegida se guarda en `settings.sidebar_page`.
+- Solo mueve la vista; en modo edición desplaza la vista previa, no el cursor.
+
 ### Panel lateral
 
 - `win.sidebar` es una acción booleana. El botón ☰ (`Gtk.ToggleButton`), la
@@ -192,13 +212,13 @@ app le sigue, salvo que el usuario haya elegido otro modo en Ver → Modo oscuro
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
 | `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
 | `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `content_stack`, `COLLAPSE_THRESHOLD` |
-| `sidebar.py`  | Recientes y árbol de carpetas | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`…), `MAX_SIDEBAR_RECENTS` |
+| `sidebar.py`  | Pestañas Archivos (recientes y carpetas) e Índice | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`, `heading-activated`, `page-changed`…; `set_headings`, `set_current_heading`), `MAX_SIDEBAR_RECENTS` |
 | `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
 | `positions.py` | Scroll y cursor de cada archivo | `PositionStore` (`get`, `set`, `forget`), `MAX_ITEMS` |
 | `folders.py`  | Árbol de `.md` de una carpeta | `scan_markdown_tree()`, `Node`, `MARKDOWN_EXTENSIONS` |
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`; `get/set_cursor_offset`), `DEBOUNCE_MS` |
-| `viewer.py`   | WebView de lectura, enlaces, búsqueda | `Viewer` (señales `open-file`, `scroll-changed`; `set_scroll`) |
-| `renderer.py` | Markdown → HTML | `EXTENSIONS`, `render()` |
+| `viewer.py`   | WebView de lectura, enlaces, búsqueda, saltos a títulos | `Viewer` (señales `open-file`, `scroll-changed`, `heading-changed`; `set_scroll`, `scroll_to_heading`) |
+| `renderer.py` | Markdown → HTML y títulos | `EXTENSIONS`, `convert()`, `Heading`, `render()` |
 | `themes.py`   | Paletas, packs, aleatorios, paletas propias, JSON, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `to_custom()`, `theme_to/from_dict()`, `readable()`, `gtk_css()` |
 | `palettes.py` | Mis paletas: un JSON por paleta | `PaletteStore` (`load_all`, `save`, `delete`, `import_file`, `export`) |
 | `palette_editor.py` | Editor de colores de una paleta | `PaletteEditor`, `SAMPLE_MD`, `contrast_warnings()` |
@@ -303,6 +323,7 @@ mano. Lista de comprobación rápida:
 10. `./run.sh docs/` con la app ya abierta: la carpeta llega a la misma ventana.
 11. Temas: Aleatorizar → Guardar… → cierra y reabre la app: sigue el mismo tema y aparece en Mis paletas. Editar… cambia colores (prueba Claro y Oscuro). Exportar, Eliminar e Importar el `.json` exportado.
 12. Seguir donde lo dejé: en `docs/ejemplo.md` baja hasta la mitad, abre otro archivo y vuelve: debe estar en el mismo punto. Cierra la app y reábrela: igual. En `Ctrl+E` pon el cursor en una línea, cambia de archivo y vuelve: el cursor sigue ahí.
+13. Índice: en `docs/ejemplo.md`, pestaña Índice del panel: títulos anidados. Un clic salta a la sección; al desplazarse, el resaltado sigue a la sección. Con `Ctrl+E`, escribe un `## Nuevo`: aparece en el índice. Cambia de archivo y `Ctrl+W`: el índice cambia y se vacía. Cierra con la pestaña Índice elegida y reabre: sigue en Índice.
 
 ## App Android (`android/`)
 
@@ -315,13 +336,13 @@ Proyecto Gradle con dos módulos:
 | Escritorio (Python) | Android (Kotlin) | Notas |
 |---|---|---|
 | `themes.py` | `core/…/Themes.kt` | Port directo: mismos temas, números y JSON. `previewCss()` adaptado al móvil. Los aleatorios usan otro generador (misma semilla ≠ mismos colores). |
-| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. El script guarda y restaura la posición como **fracción 0-1**. |
+| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. `Markdown.convert()` devuelve también los títulos (`HeadingInfo`) para el índice; el script avisa por `GleeBridge.onHeading` y define `gleeGoTo(id)`. El script guarda y restaura la posición como **fracción 0-1**. |
 | `positions.py` | `core/…/Positions.kt` | `PositionBook`, con URIs `content://` como clave. |
 | `editor.py` (deshacer) | `core/…/EditHistory.kt` | Agrupa los cambios por palabras o pausas. |
 | `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json` y `draft.json` (cambios sin guardar, escrito en onPause por si Android cierra la app; se recupera al volver). |
 | `folders.py` | `app/…/data/Documents.kt` | SAF: leer y escribir, escanear carpetas y resolver rutas relativas. |
 | `app.py` + `window.py` | `GleeViewModel.kt` + `MainActivity.kt` | Estado y lógica en el ViewModel. La Activity tiene los selectores del sistema, los intents y los atajos. |
-| `sidebar.py` | `ui/Sidebar.kt` | `ModalNavigationDrawer`. |
+| `sidebar.py` | `ui/Sidebar.kt` | `ModalNavigationDrawer` con pestañas Archivos / Índice (`settings.sidebarTab`). Un toque en un título cierra el panel y llama a `ReaderController.goTo(id)` (`evaluateJavascript`). |
 | `welcome.py` | `ui/Welcome.kt` | |
 | `viewer.py` | `ui/ReaderView.kt` | WebView con base `https://gleemd.local/doc/…`. `shouldInterceptRequest` sirve los assets y las imágenes de la carpeta. Puente JS `GleeBridge`: toque, scroll y enlaces. |
 | `editor.py` | `ui/EditorPane.kt` | `BasicTextField` con resaltado por `VisualTransformation`. |
@@ -360,6 +381,7 @@ Lista de comprobación en Android (con el APK del CI):
 8. Atrás: cierra el panel, después la búsqueda (sin dejar resaltados), después vuelve de edición a lectura y, por último, sale; si hay cambios, pregunta. Abrir un `.md` desde el gestor de archivos, editarlo y Guardar: si no hay permiso, ofrece Guardar como.
 9. Cambios sin guardar con «No conservar actividades» activado en Opciones de desarrollador: al volver a la app, los cambios siguen ahí.
 10. Un `.md` con `<script>` o `onerror=`: no se ejecuta nada.
+11. Índice: pestaña Índice del panel con los títulos; un toque cierra el panel y salta a la sección; al desplazarse, se resalta la sección actual. Sin documento o sin títulos, aviso. Se recuerda la pestaña.
 
 ## Empaquetado
 

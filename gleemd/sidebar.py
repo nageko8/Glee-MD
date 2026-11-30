@@ -1,19 +1,30 @@
-"""Panel lateral: recientes (arriba) y carpetas importadas (debajo).
+"""Panel lateral con dos pestañas: «Archivos» (recientes y carpetas) e «Índice».
 
 ::
 
     Sidebar (Gtk.Box vertical, .pastel-sidebar)
-    ├── cabecera «▾ Recientes»  [limpiar]     ← un clic pliega/despliega
-    ├── Gtk.Revealer
-    │   └── Gtk.ListBox con los MAX_SIDEBAR_RECENTS más recientes (RecentRow)
-    ├── cabecera «Carpetas»     [+] [↻]
-    └── Gtk.Stack
-        ├── "tree":  Gtk.ScrolledWindow → Gtk.TreeView (una raíz por carpeta)
-        └── "empty": texto + botón «Abrir carpeta…»
+    ├── Gtk.StackSwitcher  [Archivos] [Índice]
+    └── Gtk.Stack (pages)
+        ├── "files": Gtk.Box
+        │   ├── cabecera «▾ Recientes»  [limpiar]     ← un clic pliega/despliega
+        │   ├── Gtk.Revealer
+        │   │   └── Gtk.ListBox con los MAX_SIDEBAR_RECENTS más recientes (RecentRow)
+        │   ├── cabecera «Carpetas»     [+] [↻]
+        │   └── Gtk.Stack
+        │       ├── "tree":  Gtk.ScrolledWindow → Gtk.TreeView (una raíz por carpeta)
+        │       └── "empty": texto + botón «Abrir carpeta…»
+        └── "toc": Gtk.Stack
+            ├── "tree":  Gtk.ScrolledWindow → Gtk.TreeView con los títulos
+            │            del documento, anidados por nivel (#, ##, ###...)
+            └── "empty": «Este documento no tiene títulos»
 
 Solo muestra datos; no sabe nada de abrir archivos ni de configuración.
 Comunica lo que hace el usuario con señales y la ventana decide qué hacer.
-Los árboles de carpetas llegan ya escaneados (:class:`gleemd.folders.Node`).
+Los árboles de carpetas llegan ya escaneados (:class:`gleemd.folders.Node`) y
+los títulos ya extraídos (:class:`gleemd.renderer.Heading`, con
+:meth:`Sidebar.set_headings`). Un clic en un título emite
+``heading-activated``; la sección que se está leyendo se resalta con
+:meth:`Sidebar.set_current_heading`.
 
 La apertura, el cierre y el arrastre del panel los gestiona
 :class:`gleemd.window.MainWindow`, porque dependen del ``Gtk.Paned`` que lo
@@ -106,6 +117,8 @@ class Sidebar(Gtk.Box):
         refresh-requested(): botón ↻ o «Actualizar» del menú contextual.
         folder-removed(path: str): «Quitar del panel» en una carpeta raíz.
         folder-toggled(path: str, expanded: bool): se plegó o desplegó una raíz.
+        heading-activated(id: str): clic en un título del índice.
+        page-changed(name: str): el usuario cambió de pestaña ("files" o "toc").
     """
 
     __gsignals__ = {
@@ -117,6 +130,8 @@ class Sidebar(Gtk.Box):
         "refresh-requested": (GObject.SignalFlags.RUN_FIRST, None, ()),
         "folder-removed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
         "folder-toggled": (GObject.SignalFlags.RUN_FIRST, None, (str, bool)),
+        "heading-activated": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "page-changed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
 
     def __init__(self):
@@ -131,9 +146,29 @@ class Sidebar(Gtk.Box):
         #: Mientras se reconstruye el árbol no se emiten señales de plegado.
         self._refreshing = False
         self._current: str | None = None
+        #: Títulos mostrados en el índice (para no reconstruirlo si no cambian).
+        self._headings: list = []
+        #: Fila del índice de cada id de título.
+        self._heading_paths: dict[str, Gtk.TreePath] = {}
+        #: Mientras se cambia la pestaña por código no se emite page-changed.
+        self._setting_page = False
 
+        self.pages = Gtk.Stack()
+        self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.pages.set_transition_duration(120)
+        switcher = Gtk.StackSwitcher(stack=self.pages)
+        switcher.set_halign(Gtk.Align.CENTER)
+        switcher.set_margin_top(6)
+        switcher.set_margin_bottom(2)
+        self.pack_start(switcher, False, False, 0)
+        self.pack_start(self.pages, True, True, 0)
+
+        self._files = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.pages.add_titled(self._files, "files", "Archivos")
         self._build_recents()
         self._build_folders()
+        self._build_toc()
+        self.pages.connect("notify::visible-child-name", self._on_page_changed)
 
     # ------------------------------------------------------------- recientes
 
@@ -160,7 +195,7 @@ class Sidebar(Gtk.Box):
         self.clear_button = _small_button("edit-clear-all-symbolic", "Limpiar recientes")
         self.clear_button.connect("clicked", lambda _b: self.emit("clear-requested"))
         header.pack_end(self.clear_button, False, False, 4)
-        self.pack_start(header, False, False, 0)
+        self._files.pack_start(header, False, False, 0)
 
         self.listbox = Gtk.ListBox()
         self.listbox.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -178,7 +213,7 @@ class Sidebar(Gtk.Box):
         self.recents_revealer.set_transition_duration(150)
         self.recents_revealer.set_reveal_child(True)
         self.recents_revealer.add(self.listbox)
-        self.pack_start(self.recents_revealer, False, False, 0)
+        self._files.pack_start(self.recents_revealer, False, False, 0)
 
     def set_recents_expanded(self, expanded: bool) -> None:
         """Pliega o despliega la sección «Recientes» (sin emitir señal)."""
@@ -206,7 +241,7 @@ class Sidebar(Gtk.Box):
         add = _small_button("list-add-symbolic", "Abrir carpeta… (Ctrl+Shift+O)")
         add.connect("clicked", lambda _b: self.emit("open-folder-requested"))
         header.pack_end(add, False, False, 0)
-        self.pack_start(header, False, False, 0)
+        self._files.pack_start(header, False, False, 0)
 
         # name, path, is_dir, is_root, icon, weight
         self.store = Gtk.TreeStore(str, str, bool, bool, str, int)
@@ -255,7 +290,108 @@ class Sidebar(Gtk.Box):
         self.folders_stack = Gtk.Stack()
         self.folders_stack.add_named(scroller, "tree")
         self.folders_stack.add_named(empty, "empty")
-        self.pack_start(self.folders_stack, True, True, 0)
+        self._files.pack_start(self.folders_stack, True, True, 0)
+
+    # ---------------------------------------------------------------- índice
+
+    def _build_toc(self) -> None:
+        # title, id
+        self.toc_store = Gtk.TreeStore(str, str)
+        self.toc_tree = Gtk.TreeView(model=self.toc_store)
+        self.toc_tree.get_style_context().add_class("pastel-tree")
+        self.toc_tree.set_headers_visible(False)
+        self.toc_tree.set_activate_on_single_click(True)
+        self.toc_tree.set_enable_search(False)
+        self.toc_tree.set_tooltip_column(0)
+        self.toc_tree.set_level_indentation(4)
+        text = Gtk.CellRendererText()
+        text.set_property("ellipsize", Pango.EllipsizeMode.END)
+        text.set_padding(4, 3)
+        column = Gtk.TreeViewColumn("", text, text=0)
+        self.toc_tree.append_column(column)
+        self.toc_tree.connect(
+            "row-activated",
+            lambda _t, path, _c: self.emit("heading-activated", self.toc_store[path][1]),
+        )
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.add(self.toc_tree)
+
+        self.toc_empty = Gtk.Label(label="Abre un documento\npara ver su índice")
+        self.toc_empty.set_justify(Gtk.Justification.CENTER)
+        self.toc_empty.set_valign(Gtk.Align.START)
+        self.toc_empty.set_margin_top(16)
+        self.toc_empty.get_style_context().add_class("recent-dir")
+
+        self.toc_stack = Gtk.Stack()
+        self.toc_stack.add_named(scroller, "tree")
+        self.toc_stack.add_named(self.toc_empty, "empty")
+        self.toc_stack.set_visible_child_name("empty")
+        self.pages.add_titled(self.toc_stack, "toc", "Índice")
+
+    def set_headings(self, headings: list, has_document: bool = True) -> None:
+        """Muestra los títulos del documento (:class:`gleemd.renderer.Heading`).
+
+        Cada título cuelga del anterior de nivel menor, así un salto de
+        ``#`` a ``###`` no rompe el árbol. Si la lista no ha cambiado no se
+        reconstruye (la ventana la manda con cada tecla en modo edición).
+
+        Args:
+            headings: títulos en orden de aparición.
+            has_document: ``False`` en la bienvenida (cambia el texto de vacío).
+        """
+        self.toc_empty.set_text(
+            "Este documento\nno tiene títulos" if has_document else "Abre un documento\npara ver su índice"
+        )
+        if headings == self._headings:
+            return
+        self._headings = list(headings)
+        selected = self._selected_heading()
+        self.toc_store.clear()
+        self._heading_paths = {}
+        stack: list[tuple[int, Gtk.TreeIter]] = []  # (nivel, iter) de los padres abiertos
+        for heading in headings:
+            while stack and stack[-1][0] >= heading.level:
+                stack.pop()
+            parent = stack[-1][1] if stack else None
+            it = self.toc_store.append(parent, [heading.title, heading.id])
+            self._heading_paths.setdefault(heading.id, self.toc_store.get_path(it))
+            stack.append((heading.level, it))
+        self.toc_tree.expand_all()
+        self.toc_stack.set_visible_child_name("tree" if headings else "empty")
+        if selected:
+            self.set_current_heading(selected)
+
+    def _selected_heading(self) -> str:
+        model, it = self.toc_tree.get_selection().get_selected()
+        return model[it][1] if it is not None else ""
+
+    def set_current_heading(self, heading_id: str) -> None:
+        """Resalta el título ``heading_id`` (la sección que se lee); "" = ninguno."""
+        selection = self.toc_tree.get_selection()
+        path = self._heading_paths.get(heading_id)
+        if path is None:
+            selection.unselect_all()
+            return
+        selection.select_path(path)
+        visible = self.toc_tree.get_visible_range()
+        if visible is None or path.compare(visible[0]) < 0 or path.compare(visible[1]) > 0:
+            self.toc_tree.scroll_to_cell(path, None, True, 0.3, 0.0)
+
+    def set_page(self, name: str) -> None:
+        """Muestra la pestaña ``"files"`` o ``"toc"`` (sin emitir señal)."""
+        if name not in ("files", "toc"):
+            name = "files"
+        self._setting_page = True
+        try:
+            self.pages.set_visible_child_name(name)
+        finally:
+            self._setting_page = False
+
+    def _on_page_changed(self, stack, _pspec) -> None:
+        if not self._setting_page:
+            self.emit("page-changed", stack.get_visible_child_name() or "files")
 
     # --------------------------------------------------------------- refresco
 
