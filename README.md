@@ -106,7 +106,7 @@ APK de prueba sale del workflow **Android** de GitHub Actions.
 git clone https://github.com/nageko8/Glee-MD.git
 cd Glee-MD
 packaging/build-deb.sh
-sudo apt install ./dist/gleemd_0.6.3_all.deb
+sudo apt install ./dist/gleemd_0.7.0_all.deb
 ```
 
 `apt` instala también las dependencias. Después tendrás **Glee MD** en el
