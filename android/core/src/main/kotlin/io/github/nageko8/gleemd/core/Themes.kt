@@ -296,9 +296,12 @@ fun newSeed(): Long = Random.nextLong(1, 1L shl 31)
 
 fun randomHue(seed: Long): Double = Random(seed).nextDouble() * 360.0
 
-/** Color normal con tono al azar: el tema con el que arranca la app la primera vez. */
+/** Color normal con tono al azar. */
 fun randomNormal(seed: Long = newSeed()) =
     Theme(RANDOM_NORMAL_ID, "Color aleatorio", Family.NORMAL, randomHue(seed), seed = seed)
+
+/** Uno de los temas de PASTEL_THEMES al azar: el de la primera vez (como pick_pastel en escritorio). */
+fun pickPastel(seed: Long = newSeed()): Theme = PASTEL_THEMES[Random(seed).nextInt(PASTEL_THEMES.size)]
 
 /** Paleta con cada color al azar (botón «Aleatorizar»). */
 fun randomPalette(seed: Long = newSeed()) =

@@ -75,6 +75,12 @@ class ThemesTest {
         assertNull(themeFromJson(Json.parseToJsonElement("""{"name":"x","light":{"bg":"rojo"}}""")))
     }
 
+    @Test fun primeraVezUnPastelDelPack() {
+        for (seed in 1L..29L) assertTrue(pickPastel(seed) in PASTEL_THEMES)
+        assertEquals(pickPastel(3), pickPastel(3))
+        assertTrue((1L..59L).map { pickPastel(it).id }.toSet().size > 1)
+    }
+
     @Test fun withColorCreaPaletaPropia() {
         val t = withColor(findTheme("azul")!!, dark = true, role = "link", color = "#ABCDEF")
         assertTrue(t.isCustom)

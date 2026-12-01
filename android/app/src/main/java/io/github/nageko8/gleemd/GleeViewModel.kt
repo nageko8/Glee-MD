@@ -26,7 +26,7 @@ import io.github.nageko8.gleemd.core.EditHistory
 import io.github.nageko8.gleemd.core.HeadingInfo
 import io.github.nageko8.gleemd.core.Snapshot
 import io.github.nageko8.gleemd.core.Theme
-import io.github.nageko8.gleemd.core.randomNormal
+import io.github.nageko8.gleemd.core.pickPastel
 import io.github.nageko8.gleemd.core.themeFromJson
 import io.github.nageko8.gleemd.core.themeToJson
 import io.github.nageko8.gleemd.data.AppSettings
@@ -89,7 +89,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ globales
     var settings by mutableStateOf(store.loadSettings())
         private set
-    var theme: Theme by mutableStateOf(themeFromJson(settings.theme) ?: randomNormal())
+    var theme: Theme by mutableStateOf(themeFromJson(settings.theme) ?: pickPastel())
         private set
     /** Modo oscuro elegido en la sesión; `null` = el del sistema (no se guarda, como en escritorio). */
     var darkOverride by mutableStateOf<Boolean?>(null)

@@ -1,5 +1,5 @@
 /*
- * Dock flotante translúcido: las opciones que en escritorio están en el menú
+ * Dock flotante: las opciones que en escritorio están en el menú
  * superior (Archivo, Editar, Ver, Ayuda).
  *
  *  * En lectura, un toque sobre el documento lo muestra u oculta (y se oculta
@@ -8,7 +8,7 @@
  *  * La fila principal tiene las acciones más usadas; «Más» la amplía con una
  *    animación a una cuadrícula con el resto (Archivo completo, Acerca de...).
  *
- * Aspecto de cristal: superficie semitransparente, borde fino claro y sombra
+ * Aspecto: superficie opaca del color del tema, borde fino claro y sombra
  * suave, con esquinas muy redondeadas.
  */
 @file:OptIn(ExperimentalLayoutApi::class)
@@ -83,7 +83,7 @@ interface DockActions {
     fun pickFolder()
 }
 
-/** Superficie de cristal común al dock, la barra superior y la búsqueda. */
+/** Superficie opaca común al dock, la barra superior y la búsqueda (sin transparencia: se lee mejor encima del texto). */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
@@ -94,7 +94,7 @@ fun GlassSurface(
     Surface(
         modifier = modifier,
         shape = shape,
-        color = scheme.surfaceContainerHigh.copy(alpha = 0.80f),
+        color = scheme.surfaceContainerHigh,
         contentColor = scheme.onSurface,
         border = BorderStroke(1.dp, Color.White.copy(alpha = if (scheme.surface.luminanceIsDark()) 0.10f else 0.55f)),
         shadowElevation = 10.dp,

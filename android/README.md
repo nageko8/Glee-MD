@@ -3,16 +3,19 @@
 Port nativo de Glee MD en **Kotlin + Jetpack Compose + Material 3**. Tiene las
 mismas funciones que la versión de escritorio: lectura y edición con vista
 previa, temas (Colores, Pastel, Aleatorizar y Mis paletas), modo claro/oscuro,
-panel lateral con recientes y carpetas, búsqueda y **seguir donde lo dejaste**.
+panel lateral con recientes, carpetas e índice, búsqueda y **seguir donde lo dejaste**.
 
 ## Cómo se usa
 
 - **Panel lateral**: pulsa ☰ (barra superior) o «Panel» (dock), o desliza
   desde el borde izquierdo mientras el dock está a la vista (leyendo con el dock
-  oculto no se abre, para no estorbar al desplazarse). Arriba están los recientes y debajo las carpetas.
-  Mantén pulsada una entrada para quitarla.
+  oculto no se abre, para no estorbar al desplazarse). En la pestaña
+  **Archivos** están los recientes y debajo las carpetas (mantén pulsada una
+  entrada para quitarla); en **Índice**, los títulos del documento: un toque
+  salta a esa sección.
+- **Lectura**: mientras lees un documento la pantalla no se apaga sola.
 - **Dock**: en lectura, **un toque sobre el documento** muestra u oculta el dock
-  de cristal con las opciones del menú de escritorio. «Más» lo amplía con
+  con las opciones del menú de escritorio. «Más» lo amplía con
   Archivo (nuevo, abrir, carpeta, guardar, guardar como, cerrar), temas,
   oscuro y Acerca de. Al desplazarte se oculta solo. En edición está siempre
   visible encima del teclado.

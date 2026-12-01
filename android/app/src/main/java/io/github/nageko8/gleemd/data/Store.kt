@@ -58,7 +58,7 @@ data class Draft(
 
 @Serializable
 data class AppSettings(
-    /** Último tema aplicado (themeToJson). Vacío la primera vez: color normal al azar. */
+    /** Último tema aplicado (themeToJson). Vacío la primera vez: un tema pastel al azar. */
     val theme: JsonObject? = null,
     /** Colores del sistema (Material You) en lugar del tema Glee. */
     val dynamicColor: Boolean = false,

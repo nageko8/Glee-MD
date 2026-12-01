@@ -51,7 +51,7 @@ del sistema.
     `~/.config/gleemd/palettes/`: puedes **Importar…**, **Exportar…**,
     **Eliminar** o abrir esa carpeta desde el propio diálogo.
   - La app **recuerda el último tema aplicado**. La primera vez empieza con
-    un color normal al azar.
+    uno de los temas pastel al azar.
 - **Claro/oscuro**: arranca en el modo de tu sistema (tema GTK oscuro o claro)
   y lo sigue si lo cambias. **Ver → Modo oscuro** (`Ctrl+Shift+D`) lo cambia
   solo para la sesión actual. Cada tema tiene sus dos variantes.
@@ -68,7 +68,8 @@ En [`android/`](android/README.md) está el port nativo para Android, hecho en
 Kotlin con Jetpack Compose y Material 3. Tiene las mismas opciones: lectura y
 edición, temas y Mis paletas (con el mismo JSON), panel lateral con recientes,
 carpetas e índice de títulos, búsqueda y seguir donde lo dejaste. Las opciones del menú superior
-están en un **dock de cristal** que aparece con un toque sobre el documento. El
+están en un **dock** que aparece con un toque sobre el documento, y mientras
+lees la pantalla no se apaga. El
 APK de prueba sale del workflow **Android** de GitHub Actions.
 
 ## Capturas

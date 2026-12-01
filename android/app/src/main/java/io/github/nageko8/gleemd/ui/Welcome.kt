@@ -6,11 +6,10 @@
  *    Abrir archivo.
  *  * Después: Abrir archivo, Abrir carpeta y Continuar con «último.md».
  *
- * De fondo, unas manchas de color difuminadas con los tonos del tema.
+ * El fondo es el color sólido del tema (lo pinta GleeApp).
  */
 package io.github.nageko8.gleemd.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +28,11 @@ import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,14 +40,7 @@ import io.github.nageko8.gleemd.GleeViewModel
 
 @Composable
 fun Welcome(vm: GleeViewModel, actions: DockActions, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        // Manchas de color difuminadas (en Android 12+ con desenfoque real).
-        Canvas(Modifier.fillMaxSize().blur(80.dp)) {
-            drawCircle(scheme.primaryContainer.copy(alpha = 0.55f), radius = size.minDimension * 0.42f, center = Offset(size.width * 0.15f, size.height * 0.2f))
-            drawCircle(scheme.tertiary.copy(alpha = 0.18f), radius = size.minDimension * 0.38f, center = Offset(size.width * 0.9f, size.height * 0.55f))
-            drawCircle(scheme.secondaryContainer.copy(alpha = 0.45f), radius = size.minDimension * 0.34f, center = Offset(size.width * 0.3f, size.height * 0.92f))
-        }
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),

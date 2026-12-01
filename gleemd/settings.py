@@ -42,7 +42,7 @@ class Settings:
     """Preferencias de la aplicación. Cada campo se guarda tal cual en el JSON."""
 
     #: Último tema aplicado, como lo guarda themes.theme_to_dict(). Vacío la
-    #: primera vez: entonces se usa un color normal al azar. (En la 0.3.0
+    #: primera vez: entonces se usa un tema pastel al azar. (En la 0.3.0
     #: "theme" era un texto; al no ser un diccionario se ignora.)
     theme: dict = field(default_factory=dict)
     # El modo oscuro no se guarda a propósito: se toma del sistema al

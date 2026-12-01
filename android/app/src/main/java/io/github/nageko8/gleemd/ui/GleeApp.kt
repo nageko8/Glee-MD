@@ -9,9 +9,9 @@
  *       │     lectura → ReaderView
  *       │     edición → EditorPane | ReaderView (lado a lado si hay sitio;
  *       │               en pantallas estrechas, uno u otro con un selector)
- *       ├── TopBar de cristal (☰, nombre, «•» si hay cambios)  ┐ aparecen y
+ *       ├── TopBar opaca (☰, nombre, «•» si hay cambios)      ┐ aparecen y
  *       ├── SearchBar (Buscar)                                │ desaparecen
- *       └── Dock de cristal abajo                            ┘ con un toque
+ *       └── Dock opaco abajo                                  ┘ con un toque
  *
  * En lectura, un toque sobre el documento muestra u oculta la barra y el
  * dock; al desplazarse se ocultan y, si no se toca nada, se ocultan solos.
@@ -76,6 +76,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -139,6 +140,15 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                 isAppearanceLightNavigationBars = !dark
             }
         }
+    }
+
+    // Leyendo (documento abierto, sin editar) la pantalla no se apaga. keepScreenOn
+    // solo actúa mientras la ventana está visible: con la app en segundo plano,
+    // el sistema vuelve a apagarla con normalidad.
+    val reading = vm.doc != null && !vm.editing
+    DisposableEffect(view, reading) {
+        view.keepScreenOn = reading
+        onDispose { view.keepScreenOn = false }
     }
 
     LaunchedEffect(Unit) {
