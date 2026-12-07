@@ -317,7 +317,8 @@ private fun PaletteEditor(theme: Theme, startDark: Boolean, onDismiss: () -> Uni
                 }
                 // Vista previa con el mismo renderizado que los documentos.
                 ReaderView(
-                    html = remember(p) { render(SAMPLE_MD, p, "Vista previa") },
+                    // Página fija: cada paleta es una página entera (sin gleeSetBody).
+                    page = remember(p) { render(SAMPLE_MD, p, "Vista previa").let { ReaderPage(p, it, "", "") } },
                     baseUrl = "https://gleemd.local/doc/",
                     modifier = Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 16.dp, vertical = 12.dp).clip(RoundedCornerShape(18.dp)),
                 )
