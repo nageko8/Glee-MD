@@ -47,9 +47,14 @@ Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
               ├─ app.positions.get(path) ─▶ viewer.set_scroll(y) + editor.set_cursor_offset(n)
               ├─ set_edit_mode(False)     (siempre abre en lectura)
               ├─ render(keep_scroll=True) (el HTML lleva el scroll guardado)
+              ├─ sidebar.set_current(path) (solo cambia la fila resaltada)
               └─ _remember_recent(path) ─▶ app.recent.add ─▶ app.notify_recent_changed
-                                                             └─▶ cada ventana: refresh_sidebar()
+                                                             └─▶ cada ventana: refresh_recents()
 ```
+
+Un enlace `otro.md#seccion` llega con su ancla (señal `open-file(ruta, ancla)`):
+tras abrir el archivo, `Viewer.scroll_to_heading` salta en cuanto termina de
+cargar la página.
 
 Desde la línea de comandos (`glee x.md`) o "Abrir con", GTK llama a
 `GleeApp.do_open`, que usa una ventana vacía o crea otra. Si la ruta es una
@@ -73,13 +78,19 @@ se recuerdan.
 ### Arranque y bienvenida
 
 ```
+GleeApp.do_startup ─▶ scan_folders()   (hilo aparte; ver «Carpetas en el panel»)
 GleeApp.do_activate (sin archivos)
-  └─ ventana nueva ─▶ _show_welcome()          (content_stack = "welcome")
-       └─ settings.last_file existe? ─▶ open_file(last_file)   (content_stack = "document")
+  └─ settings.last_file existe?
+       ├─ sí ─▶ MainWindow(app, last_file) ─▶ open_file(last_file)  (directo, sin bienvenida)
+       └─ no ─▶ MainWindow(app)            ─▶ _show_welcome()
 
 open_file / save_as ─▶ settings.last_file = settings.last_read_file = ruta
 Ctrl+W (close-doc)  ─▶ settings.last_file = ""  ─▶ _show_welcome()
 ```
+
+Para arrancar antes: el panel se construye una sola vez, la ventana no pasa
+por la bienvenida si hay archivo que reabrir, el modo oscuro del sistema se
+mide una vez (`SystemTheme.dark`) y `ThemesDialog` se importa al abrirlo.
 
 `WelcomePage.set_mode(first_run, last_file)` elige los botones: la primera vez
 (no hay recientes ni carpetas) «Crear un .md / Abrir carpeta / Abrir archivo»;
@@ -92,14 +103,24 @@ botones de crear y abrir usan directamente las acciones `win.*`.
 Archivo → Abrir carpeta… / botón + del panel / "glee carpeta/"
   └─▶ GleeApp.add_folder(ruta)
         ├─ folders.add(ruta)              (folders.json, la última arriba)
-        ├─ _trees[ruta] = folders.scan_markdown_tree(ruta)
-        └─ notify_recent_changed ─▶ cada ventana: refresh_sidebar()
-                                      └─ Sidebar.refresh(recientes, app.folder_trees(), path, plegadas)
+        ├─ scan_folders([ruta]) ─▶ hilo: folders.scan_markdown_tree(ruta)
+        │                            └─(GLib.idle_add)─▶ _trees[ruta] ─▶ notify_folders_changed
+        └─ notify_folders_changed ─▶ cada ventana: refresh_folders()
+                                      └─ Sidebar.set_trees(app.folder_trees(), plegadas)
 ```
+
+- El escaneo va en un hilo (`scan_markdown_tree` no usa GTK) y el resultado
+  vuelve al hilo principal con `GLib.idle_add`. Cada carpeta lleva un número
+  de escaneo: si llega un resultado viejo (hay uno más nuevo pedido), se
+  descarta. Mientras se escanea por primera vez, la carpeta sale vacía.
+- El panel se actualiza por partes: `set_recents` (recientes),
+  `set_trees` (solo cuando cambian las carpetas) y `set_current` (la fila
+  del documento abierto). Abrir un archivo no reconstruye el árbol.
 
 - `scan_markdown_tree` solo guarda los `.md` y las subcarpetas que los
   contienen; ignora ocultas y `node_modules`, con límite de archivos y
-  profundidad. Se vuelve a escanear al arrancar y con el botón ↻.
+  profundidad. Se vuelve a escanear al arrancar y con el botón ↻
+  (`rescan_folders`).
 - En el `Gtk.TreeView`, un clic en una carpeta la pliega o despliega
   (`row-activated` con `activate_on_single_click`). Las raíces plegadas se
   guardan en `settings.collapsed_folders` (señal `folder-toggled`); las
@@ -112,15 +133,27 @@ Archivo → Abrir carpeta… / botón + del panel / "glee carpeta/"
 ```
 tecla ─▶ GtkSource.Buffer "changed" ─▶ Editor._on_changed (reinicia temporizador 300 ms)
                                         └─(300 ms sin teclear)─▶ señal "content-changed"
-                                              └─▶ MainWindow._on_content_changed ─▶ render()
+                                              └─▶ MainWindow._on_content_changed ─▶ render(live=True)
+                                                    ├─ mismo documento, tema y carpeta ─▶ Viewer.update_body(cuerpo)
+                                                    └─ si no (o la página aún carga)  ─▶ Viewer.load(html completo)
 Buffer "modified-changed" ─▶ señal "modified-changed" ─▶ _update_title() ("•" en el título)
 ```
 
-`render()` genera el HTML con `renderer.render(texto, paleta, título, scroll_y)`
-y lo carga en el `Viewer`. El HTML lleva incrustada la posición de scroll
-anterior y un script que restaura esa posición e informa de cada cambio de
-scroll a Python (canal `scroll` del `UserContentManager`). Así la vista previa
-no salta al principio con cada tecla.
+`render()` convierte el texto con `renderer.convert` (cuerpo y títulos). Al
+escribir, si la página cargada es del mismo documento, tema y carpeta, solo
+manda el cuerpo nuevo a `gleeSetBody()` (`Viewer.update_body`): no se recarga
+la página, no parpadea y no salta. En los demás casos (abrir, cambiar de tema,
+Guardar como en otra carpeta) genera la página entera con
+`renderer.build_document(cuerpo, paleta, título, scroll_y)`, que lleva
+incrustada la posición de scroll y un script que la restaura e informa de cada
+cambio de scroll a Python (canal `scroll` del `UserContentManager`).
+
+**Seguridad del documento:** el HTML dentro del Markdown se respeta, pero la
+página lleva una Content-Security-Policy (`renderer.CSP`) con un nonce nuevo
+en cada documento: solo se ejecuta el script de la app, y nada puede hacer
+fetch/XHR ni enviar formularios. Así un `.md` con `<script>` u `onerror=` no
+ejecuta nada ni puede leer otros archivos del disco (la vista usa `file://`
+para las imágenes relativas). Es la misma idea que en Android.
 
 ### Cambiar tema o modo oscuro
 
@@ -211,22 +244,22 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 | `__main__.py` | Arranque y mensaje si faltan librerías | `main()` |
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
 | `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
-| `window.py`   | Ventana, documento, modos, panel | `MainWindow`, `content_stack`, `COLLAPSE_THRESHOLD` |
-| `sidebar.py`  | Pestañas Archivos (recientes y carpetas) e Índice | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`, `heading-activated`, `page-changed`…; `set_headings`, `set_current_heading`), `MAX_SIDEBAR_RECENTS` |
+| `app.py` (carpetas) | Escaneo en segundo plano | `GleeApp.scan_folders()`, `notify_recent_changed()`, `notify_folders_changed()` |
+| `window.py`   | Ventana, documento, modos, panel | `MainWindow(app, path)`, `render(live=)`, `content_stack`, `COLLAPSE_THRESHOLD` |
+| `sidebar.py`  | Pestañas Archivos (recientes y carpetas) e Índice | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`, `heading-activated`, `page-changed`…; `set_recents`, `set_trees`, `set_current`, `set_headings`, `set_current_heading`), `MAX_SIDEBAR_RECENTS` |
 | `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
 | `positions.py` | Scroll y cursor de cada archivo | `PositionStore` (`get`, `set`, `forget`), `MAX_ITEMS` |
 | `folders.py`  | Árbol de `.md` de una carpeta | `scan_markdown_tree()`, `Node`, `MARKDOWN_EXTENSIONS` |
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`; `get/set_cursor_offset`), `DEBOUNCE_MS` |
-| `viewer.py`   | WebView de lectura, enlaces, búsqueda, saltos a títulos | `Viewer` (señales `open-file`, `scroll-changed`, `heading-changed`; `set_scroll`, `scroll_to_heading`) |
-| `renderer.py` | Markdown → HTML y títulos | `EXTENSIONS`, `convert()`, `Heading`, `render()` |
+| `viewer.py`   | WebView de lectura, enlaces, búsqueda, saltos a títulos | `Viewer` (señales `open-file(ruta, ancla)`, `scroll-changed`, `heading-changed`; `load`, `update_body`, `ready`, `set_scroll`, `scroll_to_heading`) |
+| `renderer.py` | Markdown → HTML y títulos, CSP | `EXTENSIONS`, `convert()`, `Heading`, `build_document()`, `CSP`, `BODY_ID`, `render()` |
 | `themes.py`   | Paletas, packs, aleatorios, paletas propias, JSON, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `to_custom()`, `theme_to/from_dict()`, `readable()`, `gtk_css()` |
 | `palettes.py` | Mis paletas: un JSON por paleta | `PaletteStore` (`load_all`, `save`, `delete`, `import_file`, `export`) |
 | `palette_editor.py` | Editor de colores de una paleta | `PaletteEditor`, `SAMPLE_MD`, `contrast_warnings()` |
 | `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch` |
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` y `folders.json` | `RecentFiles`, `default_folders_path()` |
-| `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (señal `changed`) |
-| `legacy.py`   | Copia config y recientes de `pastelmd` (nombre antiguo) | `migrate()` |
+| `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (`dark`, señal `changed`) |
 
 ## Recetas
 
@@ -325,6 +358,11 @@ mano. Lista de comprobación rápida:
 12. Seguir donde lo dejé: en `docs/ejemplo.md` baja hasta la mitad, abre otro archivo y vuelve: debe estar en el mismo punto. Cierra la app y reábrela: igual. En `Ctrl+E` pon el cursor en una línea, cambia de archivo y vuelve: el cursor sigue ahí.
 13. Índice: en `docs/ejemplo.md`, pestaña Índice del panel: títulos anidados. Un clic salta a la sección; al desplazarse, el resaltado sigue a la sección. Con `Ctrl+E`, escribe un `## Nuevo`: aparece en el índice. Cambia de archivo y `Ctrl+W`: el índice cambia y se vacía. Cierra con la pestaña Índice elegida y reabre: sigue en Índice.
 14. Primera vez (`XDG_CONFIG_HOME` en una carpeta vacía): arranca con un tema del pack Pastel; en Ver → Temas… está marcado.
+15. Seguridad: un `.md` con `<script>document.title='X'</script>` y `<img src=x onerror=...>`: no se ejecuta nada; una imagen local relativa se sigue viendo.
+16. Con un archivo abierto y a media lectura, `Ctrl+Q` y reabrir: vuelve al mismo punto.
+17. Guardar un `.md` que es un enlace simbólico: sigue siendo un enlace, el archivo real cambia y conserva sus permisos.
+18. Un enlace `[x](otro.md#seccion)`: abre `otro.md` y salta a esa sección.
+19. Arranque con una carpeta grande en el panel: la ventana aparece enseguida y el árbol se llena después. Abrir archivos del árbol no pliega las subcarpetas abiertas.
 
 ## App Android (`android/`)
 
@@ -351,6 +389,14 @@ Proyecto Gradle con dos módulos:
 | `themes_dialog.py`, `palette_editor.py` | `ui/ThemesSheet.kt` | `ModalBottomSheet`, editor de colores y avisos de contraste. |
 | `themes.gtk_css()` | `ui/GleeTheme.kt` | `ColorScheme` de M3 desde la paleta, o paleta desde Material You. |
 
+**Sin recargas:** la página entera (`buildDocument`) solo se genera al abrir
+otro documento o cambiar de tema (`ReaderPage.key` = versión del documento y
+paleta), con la posición actual. Al escribir, `GleeApp` solo vuelve a
+convertir el cuerpo y `ReaderView` lo manda con `gleeSetBody` por
+`evaluateJavascript`. Un WebView nuevo (entrar en edición, cambiar de vista
+en el móvil) carga la página y vuelve a la posición actual con `gleeRestore`.
+Los assets (`highlight.min.js`) se leen una vez y se sirven desde memoria.
+
 **Flujo «abrir»:** `GleeViewModel.openUri` lee en IO → guarda la posición del
 documento anterior → `positions[uri]` → cursor en el `TextFieldValue` y
 `scrollFraction` → `docVersion++` → `GleeApp` vuelve a generar el HTML con esa
@@ -364,6 +410,20 @@ archivos de la carpeta ni enviarlos fuera.
 
 **Guardar sin permiso:** un archivo abierto desde otra app suele dar solo
 permiso de lectura. Si «Guardar» falla por eso, se ofrece «Guardar como».
+Se escribe siempre en modo `"wt"` (truncar); no se recurre a `"w"`, que en
+algunos proveedores deja restos del texto anterior.
+
+**Permisos persistentes:** Android limita cuántos se conservan (128, o 512
+desde Android 11). Al salir un documento de recientes se libera su permiso
+(`updateSettings`), salvo que sea el abierto o una carpeta del panel.
+
+**Carpetas:** `Documents.scan` hace una sola consulta al proveedor por
+carpeta (`buildChildDocumentsUriUsingTree`). Un escaneo nuevo cancela el
+anterior (`scanJob`).
+
+**Release:** R8 activado (`isMinifyEnabled`, `isShrinkResources`) con
+`app/proguard-rules.pro`, que conserva el puente `@JavascriptInterface`. El
+CI compila también la release para comprobarlo.
 
 **Añadir un tema:** añádelo en `gleemd/themes.py` **y** en `Themes.kt`, con el
 mismo id y tono. Los tests de los dos lados comprueban el contraste.
@@ -385,6 +445,9 @@ Lista de comprobación en Android (con el APK del CI):
 11. Índice: pestaña Índice del panel con los títulos; un toque cierra el panel y salta a la sección; al desplazarse, se resalta la sección actual. Sin documento o sin títulos, aviso. Se recuerda la pestaña.
 12. Leyendo un documento, deja el móvil quieto más tiempo que el apagado de pantalla: no se apaga. En edición, en la bienvenida o con la app en segundo plano sí se apaga. El dock, la barra superior y la búsqueda son opacos; la bienvenida tiene el fondo de un solo color.
 13. Primera vez (borra los datos de la app): arranca con un tema pastel al azar.
+14. Editar con vista previa (lado a lado o con el selector): al escribir, la vista no parpadea ni salta; un bloque de código nuevo sale resaltado. Desplázate en lectura, entra en edición y cambia a la vista previa: sigue en el mismo punto (no en el de al abrir).
+15. Arranque con el último documento: no parpadea la bienvenida. Con una carpeta grande en el panel, el árbol aparece antes que en la versión anterior.
+16. APK de release (R8): enlaces, índice, búsqueda, toques en el documento y temas funcionan igual que en el de depuración.
 
 ## Empaquetado
 

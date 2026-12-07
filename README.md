@@ -123,8 +123,10 @@ glee ~/notas/        # añade la carpeta al panel lateral
 Para desinstalarlo: `sudo apt remove gleemd`.
 
 > **¿Tenías Pastel MD 0.1.0?** Era el nombre anterior de la app. Al instalar
-> Glee MD, apt quita el paquete `pastelmd` automáticamente, y en el primer
-> arranque se copian tu tema, el panel y tus recientes a las carpetas nuevas.
+> Glee MD, apt quita el paquete `pastelmd` automáticamente. Las versiones
+> posteriores a la 0.7.0 ya no copian su tema ni sus recientes: si vienes
+> directamente de la 0.1.0, copia a mano `~/.config/pastelmd/config.json` a
+> `~/.config/gleemd/`.
 
 ### Opción 2: ejecutar desde el código, sin instalar
 
@@ -195,11 +197,11 @@ gleemd/
   settings.py   configuración JSON        (sin GTK)
   folders.py    árbol de .md de una carpeta (sin GTK)
   recent.py     lista de recientes        (sin GTK)
+  positions.py  dónde se quedó cada archivo (sin GTK)
   themes_dialog.py  ventana emergente de temas
   palette_editor.py editor de colores de una paleta
   palettes.py   Mis paletas: un JSON por paleta (sin GTK)
   system_theme.py  detecta el modo claro/oscuro del sistema
-  legacy.py     migración desde "Pastel MD" (0.1.0)
   gtk_deps.py   versiones de GTK/WebKit/GtkSourceView
 data/           lanzador .desktop e icono
 packaging/      script para crear el .deb
