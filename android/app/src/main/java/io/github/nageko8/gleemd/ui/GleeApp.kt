@@ -161,8 +161,6 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                 }
                 is UiEvent.SaveAs -> actions.saveAs(event.suggestedName)
                 is UiEvent.OpenExternal -> actions.openExternal(event.uri)
-                UiEvent.PickDocument -> actions.pickDocument()
-                UiEvent.PickFolder -> actions.pickFolder()
             }
         }
     }
@@ -215,28 +213,36 @@ fun GleeApp(vm: GleeViewModel, actions: AppActions) {
                 }
 
                 if (vm.doc == null) {
-                    Welcome(vm, actions, Modifier.statusBarsPadding())
+                    // Mientras se abre el último documento, solo el fondo (sin parpadeo de bienvenida).
+                    if (!vm.loading) Welcome(vm, actions, Modifier.statusBarsPadding())
                 } else {
                     Box(Modifier.fillMaxSize()) {
                         // Markdown → HTML fuera del hilo principal: con documentos grandes,
-                        // escribir no da tirones. Mientras tanto se muestra el HTML anterior.
-                        val html by produceState("", vm.previewText, palette, vm.docVersion) {
+                        // escribir no da tirones. Mientras tanto se muestra lo anterior.
+                        // La página entera solo se genera con otro documento u otro tema
+                        // (con la posición actual); al escribir solo cambia el cuerpo.
+                        val page by produceState<ReaderPage?>(null, vm.previewText, palette, vm.docVersion) {
                             val text = vm.previewText
-                            val title = vm.doc?.name.orEmpty()
-                            val scroll = vm.scrollFraction
-                            val (page, headings) = withContext(Dispatchers.Default) {
-                                val (body, found) = Markdown.convert(text)
-                                buildDocument(body, palette, title, scroll) to found
-                            }
+                            val key = vm.docVersion to palette
+                            val previous = value
+                            val (body, headings) = withContext(Dispatchers.Default) { Markdown.convert(text) }
                             if (headings != vm.headings) vm.headings = headings
-                            value = page
+                            value = if (previous != null && previous.key == key) {
+                                previous.copy(body = body)
+                            } else {
+                                val title = vm.doc?.name.orEmpty()
+                                val scroll = vm.scrollFraction
+                                val html = withContext(Dispatchers.Default) { buildDocument(body, palette, title, scroll) }
+                                ReaderPage(key, html, body, body)
+                            }
                         }
                         val readerView: @Composable (Modifier) -> Unit = { m ->
                             ReaderView(
-                                html = html,
+                                page = page,
                                 baseUrl = vm.baseUrl(),
                                 modifier = m,
                                 controller = reader,
+                                scrollFraction = { vm.scrollFraction },
                                 onTap = onReaderTap,
                                 onScroll = vm::onScroll,
                                 onScrolling = { if (!vm.editing && !vm.searchOpen) { vm.dockVisible = false; vm.dockExpanded = false } },

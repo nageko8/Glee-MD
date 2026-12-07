@@ -401,7 +401,7 @@ h1, h2, h3, h4, h5, h6 { color: ${p.heading}; line-height: 1.25; margin: 1.6em 0
 h1 { font-size: 1.9em; border-bottom: 2px solid ${p.accent}; padding-bottom: .25em; }
 h2 { font-size: 1.45em; border-bottom: 1px solid ${p.border}; padding-bottom: .2em; }
 h3 { font-size: 1.2em; }
-body > :first-child { margin-top: 0; }
+body > :first-child, #glee-body > :first-child { margin-top: 0; }
 a { color: ${p.link}; text-decoration: none; border-bottom: 1px dotted ${p.link}; }
 p, ul, ol, blockquote, pre, table { margin: 0 0 1em; }
 li + li { margin-top: .25em; }

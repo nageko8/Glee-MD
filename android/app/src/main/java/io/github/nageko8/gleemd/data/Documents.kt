@@ -7,7 +7,8 @@
  *  * leer y escribir un documento, saber su nombre y conservar el permiso
  *    entre reinicios (takePersistableUriPermission);
  *  * escanear una carpeta y quedarse con sus .md y las subcarpetas que los
- *    contienen (como folders.scan_markdown_tree en escritorio);
+ *    contienen (como folders.scan_markdown_tree en escritorio), con una sola
+ *    consulta al proveedor por carpeta;
  *  * resolver rutas relativas (enlaces a otros .md, imágenes) dentro de una
  *    carpeta abierta en el panel.
  */
@@ -58,10 +59,15 @@ class Documents(private val context: Context) {
         resolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
             ?: throw IllegalStateException("No se pudo leer el documento")
 
-    /** Escribe `text` sustituyendo el contenido ("wt" = truncar). */
+    /**
+     * Escribe `text` sustituyendo el contenido ("wt" = truncar).
+     *
+     * No se recurre a "w" si "wt" falla: en algunos proveedores "w" no trunca y
+     * un texto más corto dejaría el final del anterior. Mejor un error (y la
+     * opción de «Guardar como») que un archivo estropeado.
+     */
     fun write(uri: Uri, text: String) {
-        val stream = runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
-            ?: resolver.openOutputStream(uri, "w")
+        val stream = resolver.openOutputStream(uri, "wt")
             ?: throw IllegalStateException("No se pudo escribir el documento")
         stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
@@ -95,31 +101,61 @@ class Documents(private val context: Context) {
 
     // --------------------------------------------------------------- carpetas
 
-    /** Árbol con los .md de `tree` (ignora ocultas y node_modules). Lento: llamar en IO. */
+    /**
+     * Árbol con los .md de `tree` (ignora ocultas y node_modules). Lento: llamar en IO.
+     *
+     * Una sola consulta al proveedor por carpeta (id, nombre y tipo de cada
+     * hijo). Con DocumentFile serían tres por archivo (listFiles, name e
+     * isDirectory), y con carpetas grandes se nota mucho.
+     */
     fun scan(tree: Uri): Node? {
-        val root = DocumentFile.fromTreeUri(context, tree) ?: return null
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(tree) }.getOrNull() ?: return null
         var files = 0
-        fun walk(dir: DocumentFile, path: String, depth: Int): List<Node> {
+        fun walk(parentId: String, path: String, depth: Int): List<Node> {
             if (depth > MAX_SCAN_DEPTH) return emptyList()
-            val entries = runCatching { dir.listFiles().toList() }.getOrDefault(emptyList())
-                .filter { val n = it.name ?: ""; n.isNotEmpty() && !n.startsWith(".") && n != "node_modules" }
-                .sortedWith(compareBy({ !it.isDirectory }, { it.name!!.lowercase() }))
+            val entries = children(tree, parentId)
+                .filter { it.name.isNotEmpty() && !it.name.startsWith(".") && it.name != "node_modules" }
+                .sortedWith(compareBy({ !it.isDir }, { it.name.lowercase() }))
             val result = mutableListOf<Node>()
             for (entry in entries) {
                 if (files >= MAX_SCAN_FILES) break
-                val name = entry.name!!
-                val childPath = if (path.isEmpty()) name else "$path/$name"
-                if (entry.isDirectory) {
-                    val children = walk(entry, childPath, depth + 1)
-                    if (children.isNotEmpty()) result += Node(name, entry.uri, true, childPath, children)
-                } else if (MARKDOWN_EXTENSIONS.any { name.lowercase().endsWith(it) }) {
+                val childPath = if (path.isEmpty()) entry.name else "$path/${entry.name}"
+                val uri = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id)
+                if (entry.isDir) {
+                    val children = walk(entry.id, childPath, depth + 1)
+                    if (children.isNotEmpty()) result += Node(entry.name, uri, true, childPath, children)
+                } else if (MARKDOWN_EXTENSIONS.any { entry.name.lowercase().endsWith(it) }) {
                     files++
-                    result += Node(name, entry.uri, false, childPath)
+                    result += Node(entry.name, uri, false, childPath)
                 }
             }
             return result
         }
-        return Node(root.name ?: treeName(tree), tree, true, "", walk(root, "", 0))
+        return Node(treeName(tree), tree, true, "", walk(rootId, "", 0))
+    }
+
+    /** Un hijo de una carpeta, tal como lo da el proveedor. */
+    private class Child(val id: String, val name: String, val isDir: Boolean)
+
+    /** Hijos de la carpeta `parentId` de `tree`, en una sola consulta. */
+    private fun children(tree: Uri, parentId: String): List<Child> {
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        return runCatching {
+            resolver.query(uri, projection, null, null, null)?.use { c ->
+                val list = mutableListOf<Child>()
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    list += Child(id, name, c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR)
+                }
+                list
+            } ?: emptyList()
+        }.getOrDefault(emptyList())
     }
 
     /**

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copia de seguridad y traspaso a otro móvil (Android 12+): igual que
+     backup_rules.xml, sin los archivos que guardan URIs content://. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="settings.json" />
+        <exclude domain="file" path="positions.json" />
+        <exclude domain="file" path="draft.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="settings.json" />
+        <exclude domain="file" path="positions.json" />
+        <exclude domain="file" path="draft.json" />
+    </device-transfer>
+</data-extraction-rules>

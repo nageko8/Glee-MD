@@ -83,6 +83,15 @@ class SystemTheme(GObject.Object):
 
     # ---------------------------------------------------------------- consulta
 
+    @property
+    def dark(self) -> bool:
+        """Último modo medido (al crear el objeto o con el último cambio).
+
+        No vuelve a medir: medir crea una ventana de prueba y pregunta al
+        portal por DBus, y al arrancar ya se ha hecho una vez.
+        """
+        return self._last
+
     def is_dark(self) -> bool:
         """``True`` si el sistema está en modo oscuro (ver docstring del módulo)."""
         return self._gtk_theme_is_dark() or self._portal_color_scheme() == 1

@@ -104,8 +104,6 @@ class Store(context: Context) {
 
     fun loadPositions(): PositionBook = PositionBook.fromJson(runCatching { positionsFile.readText() }.getOrNull())
 
-    fun savePositions(book: PositionBook) = savePositionsJson(book.toJson())
-
     fun savePositionsJson(json: String) = writeAtomic(positionsFile, json)
 
     // ------------------------------------------------------------ Mis paletas

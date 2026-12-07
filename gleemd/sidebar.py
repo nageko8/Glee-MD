@@ -20,6 +20,9 @@
 
 Solo muestra datos; no sabe nada de abrir archivos ni de configuración.
 Comunica lo que hace el usuario con señales y la ventana decide qué hacer.
+Recientes, carpetas y documento actual se actualizan por separado
+(:meth:`Sidebar.set_recents`, :meth:`Sidebar.set_trees`,
+:meth:`Sidebar.set_current`), así abrir un archivo no reconstruye el árbol.
 Los árboles de carpetas llegan ya escaneados (:class:`gleemd.folders.Node`) y
 los títulos ya extraídos (:class:`gleemd.renderer.Heading`, con
 :meth:`Sidebar.set_headings`). Un clic en un título emite
@@ -152,6 +155,8 @@ class Sidebar(Gtk.Box):
         self._heading_paths: dict[str, Gtk.TreePath] = {}
         #: Mientras se cambia la pestaña por código no se emite page-changed.
         self._setting_page = False
+        #: Fila del árbol de cada archivo (ruta → Gtk.TreeRowReference).
+        self._file_rows: dict[str, Gtk.TreeRowReference] = {}
 
         self.pages = Gtk.Stack()
         self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -390,71 +395,91 @@ class Sidebar(Gtk.Box):
             self._setting_page = False
 
     def _on_page_changed(self, stack, _pspec) -> None:
-        if not self._setting_page:
+        # Sin mapear, el cambio no es del usuario: al hacer show_all, el Stack
+        # elige la primera pestaña, y guardarlo pisaría la que se recordaba.
+        if not self._setting_page and self.get_mapped():
             self.emit("page-changed", stack.get_visible_child_name() or "files")
 
     # --------------------------------------------------------------- refresco
+    #
+    # Tres partes que se actualizan por separado, porque reconstruir el árbol
+    # de carpetas (hasta miles de filas) cada vez que se abre un archivo es
+    # lento: set_recents (cuatro filas, barato), set_trees (solo cuando cambian
+    # las carpetas) y set_current (solo cambia la fila resaltada).
 
     def refresh(self, paths: list[str], trees: list, current: str | None,
                 collapsed: list[str] | None = None, exists=os.path.isfile) -> None:
-        """Vuelve a construir el panel.
+        """Vuelve a construir todo el panel (recientes, carpetas y actual)."""
+        self._current = current
+        self.set_recents(paths, exists)
+        self.set_trees(trees, collapsed)
+
+    def set_recents(self, paths: list[str], exists=os.path.isfile) -> None:
+        """Muestra los recientes.
 
         Args:
-            paths: recientes, del más nuevo al más antiguo (se muestran los
+            paths: del más nuevo al más antiguo (se muestran los
                 :data:`MAX_SIDEBAR_RECENTS` primeros).
-            trees: árboles de las carpetas importadas (:class:`gleemd.folders.Node`),
-                en el orden en que se muestran.
-            current: ruta del documento abierto (se resalta), o ``None``.
-            collapsed: carpetas raíz que el usuario dejó plegadas.
             exists: función para comprobar si un archivo existe (inyectable
                 para pruebas).
         """
-        self._current = current
-
         for child in self.listbox.get_children():
             self.listbox.remove(child)
         for path in paths[:MAX_SIDEBAR_RECENTS]:
-            row = RecentRow(path, exists(path), path == current)
+            row = RecentRow(path, exists(path), path == self._current)
             row.remove_button.connect("clicked", lambda _b, p=path: self.emit("file-removed", p))
             self.listbox.add(row)
         self.listbox.show_all()
         self.clear_button.set_sensitive(bool(paths))
 
+    def set_trees(self, trees: list, collapsed: list[str] | None = None) -> None:
+        """Reconstruye el árbol de carpetas.
+
+        Args:
+            trees: árboles de las carpetas importadas (:class:`gleemd.folders.Node`),
+                en el orden en que se muestran.
+            collapsed: carpetas raíz que el usuario dejó plegadas.
+        """
         collapsed_set = set(collapsed or [])
         self._refreshing = True
         try:
             self.store.clear()
-            current_iter = None
+            self._file_rows = {}
             for root in trees:
                 root_iter = self.store.append(
                     None, [root.name, root.path, True, True, ICON_FOLDER, int(Pango.Weight.BOLD)]
                 )
-                found = self._append_children(root_iter, root.children)
-                current_iter = current_iter or found
+                self._append_children(root_iter, root.children)
                 if root.path not in collapsed_set:
                     self.tree.expand_row(self.store.get_path(root_iter), False)
                     self._expand_remembered(root_iter)
-            self.tree.get_selection().unselect_all()
-            if current_iter is not None:
-                tree_path = self.store.get_path(current_iter)
-                self.tree.expand_to_path(tree_path)
-                self.tree.get_selection().select_path(tree_path)
         finally:
             self._refreshing = False
         self.folders_stack.set_visible_child_name("tree" if trees else "empty")
+        self._select_current(reveal=True)
 
-    def _append_children(self, parent, children) -> object:
-        """Añade ``children`` bajo ``parent``. Devuelve el iter del documento actual."""
-        found = None
+    def set_current(self, current: str | None) -> None:
+        """Resalta ``current`` (el documento abierto) en recientes y en el árbol."""
+        if current == self._current:
+            return
+        self._current = current
+        for row in self.listbox.get_children():
+            context = row.get_style_context()
+            if row.path == current:
+                context.add_class("current")
+            else:
+                context.remove_class("current")
+        self._select_current(reveal=True)
+
+    def _append_children(self, parent, children) -> None:
+        """Añade ``children`` bajo ``parent`` y apunta la fila de cada archivo."""
         for node in children:
             if node.is_dir:
                 it = self.store.append(parent, [node.name, node.path, True, False, ICON_FOLDER, int(Pango.Weight.NORMAL)])
-                found = self._append_children(it, node.children) or found
+                self._append_children(it, node.children)
             else:
                 it = self.store.append(parent, [node.name, node.path, False, False, ICON_FILE, int(Pango.Weight.NORMAL)])
-                if node.path == self._current:
-                    found = it
-        return found
+                self._file_rows.setdefault(node.path, Gtk.TreeRowReference.new(self.store, self.store.get_path(it)))
 
     def _expand_remembered(self, parent) -> None:
         """Despliega las subcarpetas que el usuario tenía abiertas."""
@@ -465,23 +490,24 @@ class Sidebar(Gtk.Box):
                 self._expand_remembered(it)
             it = self.store.iter_next(it)
 
-    def _select_current(self) -> None:
-        """Deja seleccionada solo la fila del documento abierto."""
+    def _select_current(self, reveal: bool = False) -> None:
+        """Deja seleccionada solo la fila del documento abierto.
+
+        Con ``reveal``, despliega las carpetas que la contienen.
+        """
         selection = self.tree.get_selection()
         selection.unselect_all()
-        if not self._current:
+        ref = self._file_rows.get(self._current) if self._current else None
+        path = ref.get_path() if ref is not None and ref.valid() else None
+        if path is None:
             return
-        found = []
-
-        def visit(_model, path, it):
-            if not self.store[it][COL_IS_DIR] and self.store[it][COL_PATH] == self._current:
-                found.append(path.copy())
-                return True
-            return False
-
-        self.store.foreach(visit)
-        if found:
-            selection.select_path(found[0])
+        if reveal:
+            self._refreshing = True  # Desplegar por código no es un clic del usuario.
+            try:
+                self.tree.expand_to_path(path)
+            finally:
+                self._refreshing = False
+        selection.select_path(path)
 
     # ------------------------------------------------------------ callbacks
 

@@ -86,8 +86,3 @@ class RecentFiles:
         """Vacía la lista."""
         self.items = []
         self.save()
-
-    @staticmethod
-    def exists(path: str) -> bool:
-        """``True`` si el archivo sigue existiendo en disco."""
-        return os.path.isfile(path)

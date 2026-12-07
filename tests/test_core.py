@@ -174,6 +174,41 @@ def test_render_document_reports_current_heading():
     assert "handlers.heading" in doc
 
 
+def test_render_is_stateless_for_abbreviations():
+    # Con un Markdown reutilizado, las abreviaturas pasarían al documento siguiente.
+    renderer.markdown_to_html("*[HTML]: Hyper Text\n\nHTML aquí")
+    assert "<abbr" not in renderer.markdown_to_html("HTML allí")
+
+
+def test_render_document_has_csp_with_nonce():
+    import re
+
+    palette = themes.find_theme("rosa").palette(False)
+    doc = renderer.render("<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>", palette)
+    match = re.search(r"script-src 'nonce-([^']+)'", doc)
+    assert match, "falta la Content-Security-Policy"
+    nonce = match.group(1)
+    assert "connect-src 'none'" in doc
+    # Solo el script de la app lleva el nonce; el del Markdown no.
+    assert doc.count(f'<script nonce="{nonce}">') == 1
+    assert "<script>alert(1)</script>" in doc
+    # Cada documento tiene un nonce distinto.
+    assert nonce not in renderer.render("hola", palette)
+
+
+def test_render_document_wraps_body_for_live_updates():
+    palette = themes.find_theme("rosa").palette(False)
+    doc = renderer.render("hola", palette)
+    assert f'<main id="{renderer.BODY_ID}">' in doc
+    assert "window.gleeSetBody" in doc
+
+
+def test_css_is_cached():
+    palette = themes.find_theme("rosa").palette(True)
+    assert themes.preview_css(palette) is themes.preview_css(palette)
+    assert renderer.pygments_css(True) is renderer.pygments_css(True)
+
+
 # ------------------------------------------------------------- configuración
 
 
@@ -217,24 +252,6 @@ def test_recent_files(tmp_path):
 
     recent.clear()
     assert RecentFiles(store).items == []
-
-
-def test_legacy_migration(tmp_path, monkeypatch):
-    from gleemd import legacy
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    old_config = tmp_path / "config" / "pastelmd" / "config.json"
-    old_config.parent.mkdir(parents=True)
-    old_config.write_text('{"sidebar_width": 321}')
-
-    assert legacy.migrate() == [tmp_path / "config" / "gleemd" / "config.json"]
-    assert Settings.load().sidebar_width == 321
-
-    # Nunca sobrescribe lo que ya existe en la ruta nueva.
-    old_config.write_text('{"sidebar_width": 500}')
-    assert legacy.migrate() == []
-    assert Settings.load().sidebar_width == 321
 
 
 def test_recent_tolerates_bad_file(tmp_path):
