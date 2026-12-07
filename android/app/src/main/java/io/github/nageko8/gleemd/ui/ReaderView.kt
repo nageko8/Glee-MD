@@ -14,6 +14,12 @@
  *  * Índice: el script avisa del título que se lee (onHeading) y
  *    ReaderController.goTo(id) salta a uno con evaluateJavascript (lo inyecta
  *    la app, así que la Content-Security-Policy del documento no lo bloquea).
+ *  * Sin recargas (ReaderPage): la página entera solo se carga al abrir otro
+ *    documento o cambiar de tema. Al escribir solo cambia el cuerpo, que se
+ *    manda con `gleeSetBody` (evaluateJavascript). Un WebView nuevo (al entrar
+ *    en edición o cambiar de vista) vuelve a la posición actual con
+ *    `gleeRestore`, no a la que llevaba la página al generarse.
+ *  * Los assets (highlight.js, 127 KB) se leen una sola vez y se guardan en memoria.
  */
 package io.github.nageko8.gleemd.ui
 
@@ -29,7 +35,39 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import java.io.ByteArrayInputStream
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Lo que muestra la vista.
+ *
+ * @param key identifica la página entera (documento + tema). Si no cambia, solo cambia [body].
+ * @param html página completa (buildDocument), generada con [pageBody].
+ * @param body cuerpo actual; si es distinto de [pageBody], se manda con `gleeSetBody`.
+ */
+data class ReaderPage(val key: Any, val html: String, val pageBody: String, val body: String)
+
+/** Estado de carga de un WebView (va en su `tag`). */
+private class LoadState {
+    var html: String? = null
+    var base: String? = null
+    var loaded = false
+    var shownBody: String? = null
+    var wantBody: String? = null
+    var restoreOnLoad = false
+
+    /** Manda el cuerpo pendiente a la página, si ya ha cargado. */
+    fun sync(view: WebView) {
+        val want = wantBody ?: return
+        if (!loaded || want === shownBody || want == shownBody) return
+        shownBody = want
+        view.evaluateJavascript("window.gleeSetBody && window.gleeSetBody(${org.json.JSONObject.quote(want)})", null)
+    }
+}
+
+/** Assets ya leídos (highlight.js y sus estilos): se leen una sola vez. */
+private val assetCache = ConcurrentHashMap<String, ByteArray>()
 
 /** Acceso al WebView desde fuera (buscar, saltar a un título). */
 class ReaderController {
@@ -51,6 +89,11 @@ class ReaderController {
     fun clear() {
         lastQuery = ""
         webView?.clearMatches()
+    }
+
+    /** Se cargó otra página: la búsqueda anterior ya no vale. */
+    internal fun onPageLoaded() {
+        lastQuery = ""
     }
 
     /** Salta al título con id [id] (índice del panel). */
@@ -100,10 +143,11 @@ private const val HOST = "gleemd.local"
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun ReaderView(
-    html: String,
+    page: ReaderPage?,
     baseUrl: String,
     modifier: Modifier = Modifier,
     controller: ReaderController? = null,
+    scrollFraction: () -> Double = { 0.0 },
     onTap: () -> Unit = {},
     onScroll: (Double) -> Unit = {},
     onScrolling: () -> Unit = {},
@@ -117,11 +161,13 @@ fun ReaderView(
     val link by rememberUpdatedState(onLink)
     val heading by rememberUpdatedState(onHeading)
     val resource by rememberUpdatedState(openResource)
+    val fraction by rememberUpdatedState(scrollFraction)
 
     AndroidView(
         modifier = modifier,
         factory = { context ->
             WebView(context).apply {
+                tag = LoadState()
                 setBackgroundColor(Color.TRANSPARENT)
                 settings.javaScriptEnabled = true
                 settings.allowFileAccess = false
@@ -139,13 +185,25 @@ fun ReaderView(
                                 path.startsWith("/_assets/") -> {
                                     val name = path.removePrefix("/_assets/")
                                     val mime = if (name.endsWith(".css")) "text/css" else "application/javascript"
-                                    WebResourceResponse(mime, "utf-8", context.assets.open(name))
+                                    val bytes = assetCache.getOrPut(name) { context.assets.open(name).use { it.readBytes() } }
+                                    WebResourceResponse(mime, "utf-8", ByteArrayInputStream(bytes))
                                 }
                                 path.startsWith("/doc/") -> resource(path.removePrefix("/doc/"))
                                     ?.let { (mime, stream) -> WebResourceResponse(mime, null, stream) }
                                 else -> null
                             }
                         }.getOrNull() ?: WebResourceResponse("text/plain", "utf-8", 404, "No encontrado", emptyMap(), null)
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        val state = view.tag as? LoadState ?: return
+                        state.loaded = true
+                        controller?.onPageLoaded()
+                        if (state.restoreOnLoad) {
+                            state.restoreOnLoad = false
+                            view.evaluateJavascript("window.gleeRestore && window.gleeRestore(${fraction()})", null)
+                        }
+                        state.sync(view)
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -170,11 +228,23 @@ fun ReaderView(
             view.destroy()
         },
         update = { view ->
-            val key = baseUrl + "\u0000" + html
-            // html vacío: aún se está generando (ver GleeApp), se deja lo anterior.
-            if (html.isNotEmpty() && view.tag != key) {
-                view.tag = key
-                view.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null)
+            val state = view.tag as LoadState
+            // page null: aún se está generando (ver GleeApp), se deja lo anterior.
+            if (page != null) {
+                if (state.html !== page.html || state.base != baseUrl) {
+                    // Un WebView nuevo, o la misma página con otra base: la posición
+                    // que lleva la página puede ser vieja; se restaura la actual.
+                    state.restoreOnLoad = state.html == null || state.html === page.html
+                    state.html = page.html
+                    state.base = baseUrl
+                    state.loaded = false
+                    state.shownBody = page.pageBody
+                    state.wantBody = page.body
+                    view.loadDataWithBaseURL(baseUrl, page.html, "text/html", "utf-8", null)
+                } else {
+                    state.wantBody = page.body
+                    state.sync(view)
+                }
             }
         },
     )

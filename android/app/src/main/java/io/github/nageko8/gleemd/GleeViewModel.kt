@@ -15,6 +15,7 @@ package io.github.nageko8.gleemd
 
 import android.app.Application
 import android.net.Uri
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import io.github.nageko8.gleemd.data.pushFront
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -56,8 +58,6 @@ import java.util.concurrent.Executors
 /** Peticiones a la Activity. */
 sealed interface UiEvent {
     data class SaveAs(val suggestedName: String) : UiEvent
-    data object PickDocument : UiEvent
-    data object PickFolder : UiEvent
     data class OpenExternal(val uri: Uri) : UiEvent
     data class Message(val text: String) : UiEvent
 }
@@ -93,7 +93,8 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Modo oscuro elegido en la sesión; `null` = el del sistema (no se guarda, como en escritorio). */
     var darkOverride by mutableStateOf<Boolean?>(null)
-    var palettes by mutableStateOf(store.loadPalettes())
+    /** «Mis paletas». Se leen en segundo plano al arrancar (un archivo por paleta). */
+    var palettes by mutableStateOf<List<Theme>>(emptyList())
         private set
     private val positions = store.loadPositions()
 
@@ -104,7 +105,12 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     var text by mutableStateOf(TextFieldValue(""))
         private set
     private var savedText by mutableStateOf("")
-    val modified: Boolean get() = doc != null && text.text != savedText
+    /**
+     * Hay cambios sin guardar. derivedStateOf: comparar todo el texto solo
+     * cuando cambia, y que la interfaz se recomponga solo cuando cambia el
+     * resultado (no con cada tecla).
+     */
+    val modified: Boolean by derivedStateOf { doc != null && text.text != savedText }
     var editing by mutableStateOf(false)
         private set
     /** Texto que muestra la vista: el del editor con un pequeño retardo. */
@@ -148,8 +154,12 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var scanning by mutableStateOf(false)
         private set
+    /** Abriendo el último documento al arrancar: no se enseña la bienvenida mientras tanto. */
+    var loading by mutableStateOf(false)
+        private set
 
     private var previewJob: Job? = null
+    private var scanJob: Job? = null
     private var positionJob: Job? = null
     private var afterSave: (() -> Unit)? = null
     /** Cuenta las aperturas: si llega tarde una lectura de una apertura anterior, se ignora. */
@@ -157,14 +167,24 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         rescanFolders()
+        viewModelScope.launch { palettes = withContext(Dispatchers.IO) { loadPalettesSafely() } }
         val draft = store.loadDraft()
         if (draft != null) {
             restoreDraft(draft)
         } else {
             val last = settings.lastFile
-            if (last.isNotEmpty()) openUri(Uri.parse(last), quiet = true)
+            if (last.isNotEmpty()) {
+                loading = true
+                openUri(Uri.parse(last), quiet = true)
+            }
         }
     }
+
+    /** «Mis paletas» del disco; una carpeta ilegible no debe cerrar la app. */
+    private fun loadPalettesSafely(): List<Theme> = runCatching { store.loadPalettes() }.getOrDefault(emptyList())
+
+    /** URIs de las carpetas del panel. */
+    private fun folderUris(): List<Uri> = settings.folders.map { Uri.parse(it.uri) }
 
     /**
      * Recupera los cambios sin guardar que se escribieron en onPause (Android
@@ -172,8 +192,9 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
      * vuelve el resultado de «Guardar como», ya encuentra el texto.
      */
     private fun restoreDraft(draft: Draft) {
+        openRequest++  // Una apertura que llegue tarde no debe pisar el borrador.
         val uri = draft.uri.takeIf { it.isNotEmpty() }?.let(Uri::parse)
-        val place = uri?.let { u -> runCatching { docs.locate(u, settings.folders.map { Uri.parse(it.uri) }) }.getOrNull() }
+        val place = uri?.let { u -> runCatching { docs.locate(u, folderUris()) }.getOrNull() }
         doc = OpenDoc(uri, draft.name, place?.first, place?.second ?: "")
         resetText(TextFieldValue(draft.text, TextRange(draft.cursor.coerceIn(0, draft.text.length))))
         savedText = draft.savedText
@@ -200,11 +221,12 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
                     val content = docs.read(uri)
                     val name = docs.displayName(uri)
                     val place = if (tree != null) tree to (relDir ?: "")
-                    else docs.locate(uri, settings.folders.map { Uri.parse(it.uri) })
+                    else docs.locate(uri, folderUris())
                     Triple(content, name, place)
                 }
             }
             if (request != openRequest) return@launch
+            loading = false
             val (content, name, place) = loaded.getOrElse {
                 if (!quiet) message("No se pudo abrir el archivo: ${it.message ?: it.javaClass.simpleName}")
                 if (quiet) updateSettings { s -> s.copy(lastFile = "") }
@@ -223,14 +245,19 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
             narrowPreview = false
             dockVisible = true
             docVersion++
-            updateSettings { s ->
-                s.copy(lastFile = key, lastReadFile = key, recents = s.recents.pushFront(Entry(key, name), MAX_RECENTS))
-            }
+            rememberOpened(key, name)
         }
+    }
+
+    /** `key` pasa a ser el último documento y el primero de recientes. */
+    private fun rememberOpened(key: String, name: String) = updateSettings { s ->
+        s.copy(lastFile = key, lastReadFile = key, recents = s.recents.pushFront(Entry(key, name), MAX_RECENTS))
     }
 
     /** Documento vacío, directamente en modo edición. */
     fun newDocument() {
+        openRequest++  // Una apertura que llegue tarde no debe pisar el documento nuevo.
+        loading = false
         savePosition()
         doc = OpenDoc(null, "Sin título")
         resetText(TextFieldValue(""))
@@ -245,6 +272,8 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Vuelve a la bienvenida. Al reabrir la app se empezará ahí (como Ctrl+W). */
     fun closeDocument() = guard {
+        openRequest++
+        loading = false
         savePosition()
         doc = null
         editing = false
@@ -338,10 +367,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         send(UiEvent.SaveAs(suggestedFileName()))
     }
 
-    private fun suggestedFileName(): String {
-        val name = doc?.name ?: "sin-titulo.md"
-        return if (doc?.uri == null) "sin-titulo.md" else name
-    }
+    private fun suggestedFileName(): String = doc?.takeIf { it.uri != null }?.name ?: "sin-titulo.md"
 
     /** Resultado del selector «Guardar como». `null` si se canceló. */
     fun onSaveAsResult(uri: Uri?) {
@@ -354,7 +380,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     docs.write(uri, content)
-                    docs.displayName(uri) to docs.locate(uri, settings.folders.map { Uri.parse(it.uri) })
+                    docs.displayName(uri) to docs.locate(uri, folderUris())
                 }
             }
             result.onSuccess { (name, place) ->
@@ -365,9 +391,7 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
                 doc = OpenDoc(uri, name, place?.first, place?.second ?: "")
                 savedText = content
                 savePosition()
-                updateSettings { s ->
-                    s.copy(lastFile = key, lastReadFile = key, recents = s.recents.pushFront(Entry(key, name), MAX_RECENTS))
-                }
+                rememberOpened(key, name)
                 message("Guardado como «$name»")
                 then?.invoke()
             }.onFailure { message("No se pudo guardar: ${it.message ?: it.javaClass.simpleName}") }
@@ -453,16 +477,26 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun savePalette(t: Theme, name: String) {
-        val saved = store.savePalette(t, name)
-        palettes = store.loadPalettes()
-        applyTheme(saved)
-        message("Paleta «${saved.name}» guardada")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { store.savePalette(t, name).let { it to store.loadPalettes() } }
+            }
+            result.onSuccess { (saved, all) ->
+                palettes = all
+                applyTheme(saved)
+                message("Paleta «${saved.name}» guardada")
+            }.onFailure { message("No se pudo guardar la paleta: ${it.message ?: it.javaClass.simpleName}") }
+        }
     }
 
     fun deletePalette(t: Theme) {
-        store.deletePalette(t)
-        palettes = store.loadPalettes()
-        message("Paleta «${t.name}» eliminada")
+        viewModelScope.launch {
+            palettes = withContext(Dispatchers.IO) {
+                runCatching { store.deletePalette(t) }
+                loadPalettesSafely()
+            }
+            message("Paleta «${t.name}» eliminada")
+        }
     }
 
     fun importPalette(uri: Uri) {
@@ -488,17 +522,21 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     // ======================================================== panel lateral
 
     fun addFolder(tree: Uri) {
-        docs.persist(tree)
-        val key = tree.toString()
-        val name = docs.treeName(tree)
-        updateSettings { s ->
-            s.copy(
-                folders = s.folders.pushFront(Entry(key, name), MAX_FOLDERS),
-                collapsedFolders = s.collapsedFolders - key,
-            )
-        }
         drawerOpen = true
-        rescanFolders()
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) {
+                docs.persist(tree)
+                docs.treeName(tree)
+            }
+            val key = tree.toString()
+            updateSettings { s ->
+                s.copy(
+                    folders = s.folders.pushFront(Entry(key, name), MAX_FOLDERS),
+                    collapsedFolders = s.collapsedFolders - key,
+                )
+            }
+            rescanFolders()
+        }
     }
 
     fun removeFolder(key: String) {
@@ -507,15 +545,23 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
         trees = trees - key
     }
 
+    /** Vuelve a escanear todas las carpetas. Un escaneo nuevo cancela el anterior. */
     fun rescanFolders() {
         val folders = settings.folders
-        viewModelScope.launch {
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
             scanning = true
-            val scanned = withContext(Dispatchers.IO) {
-                folders.mapNotNull { e -> runCatching { docs.scan(Uri.parse(e.uri)) }.getOrNull()?.let { e.uri to it } }.toMap()
+            try {
+                val scanned = withContext(Dispatchers.IO) {
+                    folders.mapNotNull { e ->
+                        ensureActive()
+                        runCatching { docs.scan(Uri.parse(e.uri)) }.getOrNull()?.let { e.uri to it }
+                    }.toMap()
+                }
+                trees = scanned
+            } finally {
+                if (scanJob == coroutineContext[Job]) scanning = false
             }
-            trees = scanned
-            scanning = false
         }
     }
 
@@ -644,9 +690,22 @@ class GleeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun updateSettings(change: (AppSettings) -> AppSettings) {
-        settings = change(settings)
+        val old = settings
+        settings = change(old)
         val snapshot = settings
-        diskScope.launch { store.saveSettings(snapshot) }
+        // Android limita los permisos persistentes (128, o 512 desde Android 11):
+        // se sueltan los de los documentos que salen de recientes, salvo el abierto.
+        val keep = buildSet {
+            snapshot.recents.forEach { add(it.uri) }
+            snapshot.folders.forEach { add(it.uri) }
+            add(snapshot.lastFile)
+            doc?.uri?.let { add(it.toString()) }
+        }
+        val dropped = old.recents.map { it.uri }.filter { it !in keep }
+        diskScope.launch {
+            dropped.forEach { docs.release(Uri.parse(it)) }
+            store.saveSettings(snapshot)
+        }
     }
 
     private fun send(event: UiEvent) {

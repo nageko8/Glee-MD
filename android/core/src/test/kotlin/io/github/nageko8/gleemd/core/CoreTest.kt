@@ -132,6 +132,13 @@ class MarkdownTest {
         assertTrue("window.gleeGoTo" in doc)
     }
 
+    @Test fun documentoSeActualizaSinRecargar() {
+        val doc = render("hola", findTheme("azul")!!.palette(false))
+        assertTrue("<main id=\"glee-body\">" in doc)
+        assertTrue("window.gleeSetBody" in doc)
+        assertTrue("window.gleeRestore" in doc)
+    }
+
     @Test fun documentoConTemaYScroll() {
         val p = findTheme("azul")!!.palette(false)
         val doc = render("hola <b>", p, "a<b>.md", 0.5)
@@ -211,5 +218,27 @@ class EditHistoryTest {
         assertEquals("ho", cur.text)
         h.record(cur, "hoy")
         assertNull(h.redo(Snapshot("hoy", 3, 3)))
+    }
+
+    @Test fun limitaLosCaracteres() {
+        var now = 0L
+        val h = EditHistory(clock = { now }, maxChars = 25)
+        var text = ""
+        for (i in 0 until 10) {
+            now += 2000  // Un paso nuevo cada vez.
+            val next = text + "x"
+            h.record(Snapshot(text, text.length, text.length), next)
+            text = next
+        }
+        // Pasos guardados: "", "x", ..., "xxxxxxxxx" (45 caracteres). Con el
+        // límite de 25 solo quedan los más nuevos.
+        var cur = Snapshot(text, text.length, text.length)
+        var steps = 0
+        while (true) {
+            cur = h.undo(cur) ?: break
+            steps++
+        }
+        assertEquals(3, steps)  // 9 + 8 + 7 = 24 ≤ 25
+        assertEquals("xxxxxxx", cur.text)
     }
 }

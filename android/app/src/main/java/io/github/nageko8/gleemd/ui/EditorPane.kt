@@ -43,7 +43,7 @@ import io.github.nageko8.gleemd.core.Palette
 
 /** Colores del resaltado, sacados de la paleta. */
 private data class MdColors(
-    val heading: Color, val link: Color, val muted: Color, val accent: Color, val codeBg: Color,
+    val heading: Color, val link: Color, val muted: Color, val codeBg: Color,
 )
 
 /** Resaltado de Markdown por expresiones regulares (sin tocar el texto). */
@@ -88,7 +88,11 @@ private class MarkdownHighlight(private val c: MdColors) : VisualTransformation 
     }
 
     companion object {
-        const val MAX_HIGHLIGHT = 200_000
+        /**
+         * Por encima de esto, sin colores: el resaltado se calcula en el hilo
+         * principal con cada cambio y con textos largos se notaría al teclear.
+         */
+        const val MAX_HIGHLIGHT = 30_000
         val FENCE = Regex("^```.*?^```[^\\n]*$", setOf(RegexOption.MULTILINE, RegexOption.DOT_MATCHES_ALL))
         val HEADING = Regex("^#{1,6} .*$", RegexOption.MULTILINE)
         val QUOTE = Regex("^>.*$", RegexOption.MULTILINE)
@@ -107,17 +111,16 @@ fun EditorPane(
     onValueChange: (TextFieldValue) -> Unit,
     palette: Palette,
     modifier: Modifier = Modifier,
-    autoFocus: Boolean = true,
 ) {
     val colors = remember(palette) {
         MdColors(
             heading = palette.heading.toColor(), link = palette.link.toColor(), muted = palette.muted.toColor(),
-            accent = palette.accent.toColor(), codeBg = palette.codeBg.toColor(),
+            codeBg = palette.codeBg.toColor(),
         )
     }
     val transformation = remember(colors) { MarkdownHighlight(colors) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(autoFocus) { if (autoFocus) runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     BasicTextField(
         value = value,

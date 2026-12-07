@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copia de seguridad (Android 11 y anteriores): las paletas sí; los ajustes,
+     posiciones y borrador no, porque guardan URIs content:// cuyos permisos no
+     vuelven al restaurar en otro móvil. -->
+<full-backup-content>
+    <exclude domain="file" path="settings.json" />
+    <exclude domain="file" path="positions.json" />
+    <exclude domain="file" path="draft.json" />
+</full-backup-content>

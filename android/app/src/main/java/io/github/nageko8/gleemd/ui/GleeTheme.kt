@@ -55,31 +55,20 @@ fun Palette.toColorScheme(): ColorScheme {
     val link = link.toColor()
     val border = border.toColor()
     fun mix(f: Float) = lerp(bg, surface, f)
-    return if (dark) {
-        darkColorScheme(
-            primary = heading, onPrimary = bg, primaryContainer = accent, onPrimaryContainer = text,
-            secondary = link, onSecondary = bg, secondaryContainer = accent, onSecondaryContainer = text,
-            tertiary = link, onTertiary = bg, tertiaryContainer = accent, onTertiaryContainer = text,
-            background = bg, onBackground = text, surface = bg, onSurface = text,
-            surfaceVariant = surface, onSurfaceVariant = muted, surfaceTint = heading,
-            outline = border, outlineVariant = border,
-            surfaceContainerLowest = mix(0f), surfaceContainerLow = mix(0.35f), surfaceContainer = mix(0.6f),
-            surfaceContainerHigh = mix(0.85f), surfaceContainerHighest = surface,
-            inverseSurface = text, inverseOnSurface = bg, inversePrimary = accent,
-        )
-    } else {
-        lightColorScheme(
-            primary = heading, onPrimary = bg, primaryContainer = accent, onPrimaryContainer = text,
-            secondary = link, onSecondary = bg, secondaryContainer = accent, onSecondaryContainer = text,
-            tertiary = link, onTertiary = bg, tertiaryContainer = accent, onTertiaryContainer = text,
-            background = bg, onBackground = text, surface = bg, onSurface = text,
-            surfaceVariant = surface, onSurfaceVariant = muted, surfaceTint = heading,
-            outline = border, outlineVariant = border,
-            surfaceContainerLowest = mix(0f), surfaceContainerLow = mix(0.35f), surfaceContainer = mix(0.6f),
-            surfaceContainerHigh = mix(0.85f), surfaceContainerHighest = surface,
-            inverseSurface = text, inverseOnSurface = bg, inversePrimary = accent,
-        )
-    }
+    // Los mismos colores en claro y oscuro; solo cambian los que no se dan aquí
+    // (error, scrim...), que salen del esquema base de cada modo.
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = heading, onPrimary = bg, primaryContainer = accent, onPrimaryContainer = text,
+        secondary = link, onSecondary = bg, secondaryContainer = accent, onSecondaryContainer = text,
+        tertiary = link, onTertiary = bg, tertiaryContainer = accent, onTertiaryContainer = text,
+        background = bg, onBackground = text, surface = bg, onSurface = text,
+        surfaceVariant = surface, onSurfaceVariant = muted, surfaceTint = heading,
+        outline = border, outlineVariant = border,
+        surfaceContainerLowest = mix(0f), surfaceContainerLow = mix(0.35f), surfaceContainer = mix(0.6f),
+        surfaceContainerHigh = mix(0.85f), surfaceContainerHighest = surface,
+        inverseSurface = text, inverseOnSurface = bg, inversePrimary = accent,
+    )
 }
 
 /** Paleta del documento a partir de un esquema de Material (color dinámico). */

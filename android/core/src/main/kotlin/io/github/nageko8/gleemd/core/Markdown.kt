@@ -25,6 +25,11 @@
  * Índice: Markdown.convert() devuelve también los títulos (HeadingInfo, con los
  * mismos ids que el HTML). El script avisa por `GleeBridge.onHeading` del título
  * de la sección que se lee y define `gleeGoTo(id)` para saltar a uno.
+ *
+ * Sin recargar: el cuerpo va en `<main id="glee-body">`. Al escribir, la app
+ * llama a `gleeSetBody(html)`, que cambia solo el cuerpo (sin recargar la
+ * página, volver a cargar highlight.js ni moverse), y `gleeRestore(f)` lleva a
+ * la fracción `f` (un WebView nuevo, por ejemplo al entrar en edición).
  */
 package io.github.nageko8.gleemd.core
 
@@ -170,16 +175,20 @@ fun buildDocument(
 <style>${previewCss(palette)}</style>
 </head>
 <body>
+<main id="glee-body">
 $body
+</main>
 <script nonce="$nonce" src="${assetBase}highlight.min.js"></script>
 <script nonce="$nonce">
 (function () {
   var bridge = window.GleeBridge;
-  if (window.hljs) {
+  function highlight() {
+    if (!window.hljs) return;
     document.querySelectorAll("pre code").forEach(function (el) {
       if (/language-/.test(el.className)) { window.hljs.highlightElement(el); } else { el.classList.add("hljs"); }
     });
   }
+  highlight();
   // Seguir donde lo dejé: restaurar la fracción guardada.
   var target = $fraction;
   function range() { return Math.max(0, document.documentElement.scrollHeight - window.innerHeight); }
@@ -222,6 +231,20 @@ $body
   window.gleeGoTo = function (id) {
     var el = document.getElementById(id);
     if (el) { target = 0; el.scrollIntoView({ block: "start" }); }
+  };
+  // Vista previa al escribir: cambiar el cuerpo sin recargar ni moverse.
+  window.gleeSetBody = function (html) {
+    var top = window.scrollY;
+    target = 0;
+    document.getElementById("glee-body").innerHTML = html;
+    highlight();
+    window.scrollTo(0, top);
+    scheduleSpy();
+  };
+  // Llevar a una fracción concreta (0-1) del recorrido.
+  window.gleeRestore = function (fraction) {
+    target = Math.max(0, Math.min(1, fraction));
+    if (target > 0) { restore(); } else { window.scrollTo(0, 0); }
   };
   // Un toque fuera de un enlace muestra u oculta el dock; los enlaces los decide la app.
   document.addEventListener("click", function (e) {
