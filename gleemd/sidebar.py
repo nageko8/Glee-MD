@@ -395,7 +395,9 @@ class Sidebar(Gtk.Box):
             self._setting_page = False
 
     def _on_page_changed(self, stack, _pspec) -> None:
-        if not self._setting_page:
+        # Sin mapear, el cambio no es del usuario: al hacer show_all, el Stack
+        # elige la primera pestaña, y guardarlo pisaría la que se recordaba.
+        if not self._setting_page and self.get_mapped():
             self.emit("page-changed", stack.get_visible_child_name() or "files")
 
     # --------------------------------------------------------------- refresco

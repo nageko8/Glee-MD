@@ -228,9 +228,10 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
   casilla de Ver → Panel lateral y `F9` la comparten, así que siempre
   están sincronizados.
 - **Cerrar arrastrando:** `MainWindow._on_paned_position` vigila la posición
-  del separador. Si baja de `COLLAPSE_THRESHOLD` (80 px), `_check_collapse`
-  comprueba cada 120 ms si el botón del ratón sigue pulsado y, cuando se
-  suelta, oculta el panel. Se comprueba el estado del ratón en lugar de
+  del separador. Mientras se arrastra, `_check_collapse` comprueba cada 120 ms
+  si el botón del ratón sigue pulsado y, cuando se suelta, oculta el panel si
+  quedó por debajo de `COLLAPSE_THRESHOLD` (80 px) o, si no, guarda el ancho.
+  Así no se recuerda un ancho intermedio del arrastre para cerrarlo. Se comprueba el estado del ratón en lugar de
   escuchar `button-release-event` porque el `Gtk.Paned` se queda ese evento
   durante el arrastre.
 - El ancho bueno más reciente se guarda en `settings.sidebar_width` y se usa

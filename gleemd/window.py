@@ -34,10 +34,12 @@ Estado del documento
 Panel lateral: cómo se cierra arrastrando
 -----------------------------------------
 GtkPaned no tiene la opción de "colapsar" un lado. Por eso
-:meth:`_on_paned_position` vigila la posición del separador. Cuando baja de
-:data:`COLLAPSE_THRESHOLD` píxeles, espera a que se suelte el botón del ratón
-(comprobándolo cada poco con :meth:`_check_collapse`) y entonces oculta el
-panel del todo. Al ocultar el hijo de un Paned, el otro hijo ocupa todo el
+:meth:`_on_paned_position` vigila la posición del separador. Mientras se
+arrastra, espera a que se suelte el botón del ratón (comprobándolo cada poco
+con :meth:`_check_collapse`): si el panel queda por debajo de
+:data:`COLLAPSE_THRESHOLD` píxeles, lo oculta del todo; si no, guarda el ancho.
+Así, el ancho que se recuerda nunca es uno intermedio del arrastre para
+cerrarlo (antes se reabría a medio cerrar, con el contenido recortado). Al ocultar el hijo de un Paned, el otro hijo ocupa todo el
 espacio. Para volver a abrirlo hay que usar el botón ☰ (o F9 / Ver → Panel
 lateral); se reabre con el último ancho válido.
 """
@@ -509,19 +511,27 @@ class MainWindow(Gtk.ApplicationWindow):
         """Vigila el separador del panel (ver docstring del módulo)."""
         if not self.sidebar.get_visible():
             return
+        if self._mouse_button_down():
+            # Arrastrando: se decide al soltar.
+            if not self._collapse_check_id:
+                self._collapse_check_id = GLib.timeout_add(120, self._check_collapse)
+            return
         position = paned.get_position()
         if position >= COLLAPSE_THRESHOLD:
             self.app.settings.sidebar_width = position
-        elif not self._collapse_check_id:
-            self._collapse_check_id = GLib.timeout_add(120, self._check_collapse)
 
     def _check_collapse(self) -> bool:
-        """Cierra el panel si sigue estrecho y ya no se está arrastrando."""
+        """Al soltar el ratón: cierra el panel si quedó estrecho o guarda su ancho."""
         if self._mouse_button_down():
             return GLib.SOURCE_CONTINUE  # Sigue arrastrando: volver a mirar luego.
         self._collapse_check_id = 0
-        if self.sidebar.get_visible() and self.outer_paned.get_position() < COLLAPSE_THRESHOLD:
-            self.set_sidebar_visible(False)
+        if not self.sidebar.get_visible():
+            return GLib.SOURCE_REMOVE
+        position = self.outer_paned.get_position()
+        if position < COLLAPSE_THRESHOLD:
+            self.set_sidebar_visible(False)  # Se reabrirá con el último ancho bueno.
+        else:
+            self.app.settings.sidebar_width = position
         return GLib.SOURCE_REMOVE
 
     def _mouse_button_down(self) -> bool:
