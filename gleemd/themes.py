@@ -54,6 +54,7 @@ import colorsys
 import random
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 #: Familias de temas (ver docstring del módulo).
 FAMILY_NORMAL = "normal"
@@ -517,11 +518,13 @@ def contrast(a: str, b: str) -> float:
 # ---------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=32)
 def preview_css(p: Palette) -> str:
     """CSS del documento HTML que muestra la vista de lectura (WebKit).
 
     No incluye el CSS del resaltado de código; eso lo añade
-    :mod:`gleemd.renderer` con Pygments.
+    :mod:`gleemd.renderer` con Pygments. Se guarda en caché por paleta
+    (``Palette`` es inmutable), porque se pide en cada render.
     """
     return f"""
 :root {{ color-scheme: {"dark" if p.dark else "light"}; }}
@@ -539,7 +542,7 @@ h1, h2, h3, h4, h5, h6 {{ color: {p.heading}; line-height: 1.25; margin: 1.6em 0
 h1 {{ font-size: 2em; border-bottom: 2px solid {p.accent}; padding-bottom: .25em; }}
 h2 {{ font-size: 1.5em; border-bottom: 1px solid {p.border}; padding-bottom: .2em; }}
 h3 {{ font-size: 1.25em; }}
-body > :first-child {{ margin-top: 0; }}
+body > :first-child, #glee-body > :first-child {{ margin-top: 0; }}
 a {{ color: {p.link}; text-decoration: none; border-bottom: 1px dotted {p.link}; }}
 a:hover {{ border-bottom-style: solid; }}
 p, ul, ol, blockquote, pre, table {{ margin: 0 0 1em; }}

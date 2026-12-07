@@ -91,10 +91,14 @@ class Editor(Gtk.ScrolledWindow):
         """Reemplaza todo el texto sin dejarlo en el historial de deshacer.
 
         Después el documento se marca como "no modificado" (recién abierto).
+        No emite ``content-changed``: quien cambia el texto así ya renderiza.
         """
         self.buffer.begin_not_undoable_action()
         self.buffer.set_text(text)
         self.buffer.end_not_undoable_action()
+        if self._debounce_id:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = 0
         self.buffer.place_cursor(self.buffer.get_start_iter())
         self.buffer.set_modified(False)
 

@@ -45,6 +45,7 @@ lateral); se reabre con el último ancho válido.
 from __future__ import annotations
 
 import os
+import shutil
 
 from . import APP_NAME, renderer
 from .editor import Editor
@@ -66,7 +67,8 @@ POSITION_SAVE_DELAY_MS = 1000
 class MainWindow(Gtk.ApplicationWindow):
     """Ventana con un documento. Ver el docstring del módulo."""
 
-    def __init__(self, app):
+    def __init__(self, app, path: str | None = None):
+        """Crea la ventana con ``path`` abierto o, si es ``None``, en la bienvenida."""
         super().__init__(application=app, title=APP_NAME)
         self.app = app
         self.path: str | None = None
@@ -74,6 +76,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self._edit_split_done = False
         self._collapse_check_id = 0
         self._position_save_id = 0
+        #: (ruta, paleta, carpeta base) del documento cargado en la vista. Si
+        #: no cambia, al escribir solo se manda el cuerpo nuevo (ver render).
+        self._loaded_key = None
 
         settings = app.settings
         self.set_default_size(settings.window_width, settings.window_height)
@@ -88,8 +93,13 @@ class MainWindow(Gtk.ApplicationWindow):
         self.connect("delete-event", self._on_delete_event)
         self.connect("key-press-event", self._on_key_press)
 
-        self._show_welcome()
-        self.refresh_sidebar()
+        # Arranque: el panel una sola vez y el documento directamente, sin
+        # pasar antes por la bienvenida.
+        self.editor.set_dark(app.dark)
+        self.refresh_folders()
+        self.refresh_recents()
+        if path is None or not self.open_file(path):
+            self._show_welcome()
 
     # ================================================================ interfaz
 
@@ -149,7 +159,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.editor.connect("modified-changed", lambda _e, _m: self._update_title())
 
         self.viewer = Viewer()
-        self.viewer.connect("open-file", lambda _v, p: self.request_open(p))
+        self.viewer.connect("open-file", lambda _v, p, fragment: self.request_open(p, fragment))
         self.viewer.connect("scroll-changed", self._on_viewer_scrolled)
         self.viewer.connect("heading-changed", lambda _v, h: self.sidebar.set_current_heading(h))
 
@@ -240,8 +250,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.refresh_welcome()
         self.content_stack.set_visible_child_name("welcome")
         self.sidebar.set_headings([], has_document=False)
+        self.sidebar.set_current(None)
         self._update_title()
-        self.refresh_sidebar()
 
     def refresh_welcome(self) -> None:
         """Elige los botones de la bienvenida: primera vez o de vuelta."""
@@ -253,18 +263,21 @@ class MainWindow(Gtk.ApplicationWindow):
     def _show_document(self) -> None:
         self.content_stack.set_visible_child_name("document")
 
-    def request_open(self, path: str) -> None:
+    def request_open(self, path: str, fragment: str = "") -> None:
         """Abre ``path`` preguntando antes si hay cambios sin guardar.
 
         Es lo que llaman el panel de recientes y los enlaces entre archivos.
+        ``fragment`` es el id de un título al que saltar (enlace ``otro.md#id``).
         """
         if os.path.abspath(path) == self.path:
+            if fragment:
+                self.viewer.scroll_to_heading(fragment)
             return
         if not os.path.isfile(path):
             self._ask_remove_missing(path)
             return
-        if self.confirm_discard():
-            self.open_file(path)
+        if self.confirm_discard() and self.open_file(path) and fragment:
+            self.viewer.scroll_to_heading(fragment)
 
     def open_file(self, path: str) -> bool:
         """Carga ``path`` en esta ventana, en modo lectura. Devuelve si lo logró.
@@ -292,6 +305,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_edit_mode(False)
         self.render(keep_scroll=True)
         self._update_title()
+        self.sidebar.set_current(path)
         settings = self.app.settings
         settings.last_file = settings.last_read_file = path
         self.app.save_settings()
@@ -309,7 +323,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.set_edit_mode(True)
         self.render(keep_scroll=False)
         self._update_title()
-        self.refresh_sidebar()
+        self.sidebar.set_current(None)
 
     def save(self) -> bool:
         """Guarda en ``self.path`` (o pregunta dónde). Devuelve si se guardó."""
@@ -348,6 +362,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.path = os.path.abspath(path)
         self.save_position()
         self._update_title()
+        self.sidebar.set_current(self.path)
         settings = self.app.settings
         settings.last_file = settings.last_read_file = self.path
         self.app.save_settings()
@@ -356,12 +371,20 @@ class MainWindow(Gtk.ApplicationWindow):
         return True
 
     def _write(self, path: str) -> bool:
-        """Escribe el texto del editor en ``path`` de forma atómica."""
-        tmp = f"{path}.gleemd-tmp"
+        """Escribe el texto del editor en ``path`` de forma atómica.
+
+        Si ``path`` es un enlace simbólico se escribe en el archivo al que
+        apunta (el enlace sigue siendo un enlace), y el archivo conserva sus
+        permisos.
+        """
+        target = os.path.realpath(path)
+        tmp = f"{target}.gleemd-tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
                 fh.write(self.editor.get_text())
-            os.replace(tmp, path)
+            if os.path.exists(target):
+                shutil.copymode(target, tmp)
+            os.replace(tmp, target)
         except OSError as exc:
             try:
                 os.unlink(tmp)
@@ -403,23 +426,30 @@ class MainWindow(Gtk.ApplicationWindow):
 
     # ============================================================== render
 
-    def render(self, keep_scroll: bool = True) -> None:
+    def render(self, keep_scroll: bool = True, live: bool = False) -> None:
         """Renderiza el texto actual en la vista (nada en la bienvenida).
 
         Args:
             keep_scroll: mantener la posición de lectura. ``False`` al abrir
                 un documento distinto.
+            live: se está escribiendo. Si el documento, el tema y la carpeta
+                son los mismos que los de la página cargada, solo se cambia el
+                cuerpo (:meth:`Viewer.update_body`): sin recargar ni parpadear.
         """
         if self.is_welcome:
             return  # La bienvenida es un widget GTK (welcome.py), no HTML.
-        text = self.editor.get_text()
+        body, headings = renderer.convert(self.editor.get_text())
+        self.sidebar.set_headings(headings)
+        palette = self.app.current_palette()
+        base_dir = os.path.dirname(self.path) if self.path else None
+        key = (self.path, palette, base_dir)
+        if live and key == self._loaded_key and self.viewer.update_body(body):
+            return
         title = os.path.basename(self.path) if self.path else "Sin título"
         scroll = self.viewer.scroll_y if keep_scroll else 0.0
-        body, headings = renderer.convert(text)
-        html = renderer.build_document(body, self.app.current_palette(), title, scroll)
-        self.sidebar.set_headings(headings)
-        base_dir = os.path.dirname(self.path) if self.path else None
+        html = renderer.build_document(body, palette, title, scroll)
         self.viewer.load(html, base_dir, keep_scroll)
+        self._loaded_key = key
 
     def apply_theme(self) -> None:
         """Aplica el tema activo a esta ventana (lo llama la app al cambiarlo).
@@ -433,7 +463,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _on_content_changed(self, _editor) -> None:
         # Solo hace falta actualizar la vista previa si se está editando.
         if self.edit_action.get_state().get_boolean():
-            self.render(keep_scroll=True)
+            self.render(keep_scroll=True, live=True)
 
     # ================================================================ modos
 
@@ -506,15 +536,16 @@ class MainWindow(Gtk.ApplicationWindow):
         _win, _x, _y, mask = gdk_window.get_device_position(pointer)
         return bool(mask & Gdk.ModifierType.BUTTON1_MASK)
 
-    def refresh_sidebar(self) -> None:
-        """Vuelve a pintar recientes y carpetas (la app lo llama en todas las ventanas)."""
-        settings = self.app.settings
-        self.sidebar.refresh(
-            self.app.recent.items,
-            self.app.folder_trees(),
-            self.path,
-            [p for p in settings.collapsed_folders if isinstance(p, str)],
-        )
+    def refresh_recents(self) -> None:
+        """Vuelve a pintar los recientes (la app lo llama en todas las ventanas)."""
+        self.sidebar.set_recents(self.app.recent.items)
+        if self.is_welcome:
+            self.refresh_welcome()
+
+    def refresh_folders(self) -> None:
+        """Reconstruye el árbol de carpetas (la app lo llama cuando cambian)."""
+        collapsed = [p for p in self.app.settings.collapsed_folders if isinstance(p, str)]
+        self.sidebar.set_trees(self.app.folder_trees(), collapsed)
         if self.is_welcome:
             self.refresh_welcome()
 

@@ -22,12 +22,19 @@ Responsabilidades:
   que se está leyendo (señal ``heading-changed``) y :meth:`Viewer.scroll_to_heading`
   salta a un título por su id.
 * Buscar texto (Ctrl+F en modo lectura) con el ``FindController`` de WebKit.
+* Vista previa al escribir: :meth:`Viewer.update_body` cambia solo el cuerpo
+  con el ``gleeSetBody()`` del documento, sin recargar la página (no parpadea
+  ni se vuelve a analizar el CSS). Solo funciona cuando la página ya ha
+  terminado de cargar (:attr:`Viewer.ready`).
+* Todas las vistas comparten un proceso web (``related-view``): así la
+  vista previa del diálogo de temas aparece antes.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import weakref
 from urllib.parse import unquote, urldefrag, urlparse
 
 from . import folders
@@ -41,22 +48,29 @@ class Viewer(Gtk.ScrolledWindow):
     """Contenedor con el WebView de lectura.
 
     Señales:
-        open-file(path: str): se ha pulsado un enlace a un archivo Markdown local.
+        open-file(path: str, fragment: str): se ha pulsado un enlace a un
+            archivo Markdown local; ``fragment`` es el ``#ancla`` (sin ``#``) o "".
         scroll-changed(y: float): el usuario ha desplazado el documento.
         heading-changed(id: str): cambia el título de la sección que se lee
             ("" si aún no se ha pasado ninguno).
     """
 
     __gsignals__ = {
-        "open-file": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
+        "open-file": (GObject.SignalFlags.RUN_FIRST, None, (str, str)),
         "scroll-changed": (GObject.SignalFlags.RUN_FIRST, None, (float,)),
         "heading-changed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
     }
+
+    #: Primer WebView creado. Los demás comparten su proceso web.
+    _shared: "weakref.ref[WebKit2.WebView] | None" = None
 
     def __init__(self):
         super().__init__()
         self._scroll_y = 0.0
         self._base_uri = "file:///"
+        self._ready = False
+        #: Título al que saltar en cuanto termine de cargar la página.
+        self._pending_heading = ""
 
         # El UserContentManager permite que el JavaScript de la página nos
         # mande mensajes. El script del final de renderer.build_document()
@@ -67,7 +81,7 @@ class Viewer(Gtk.ScrolledWindow):
         self._content_manager.connect("script-message-received::heading", self._on_heading_message)
         self._content_manager.register_script_message_handler("heading")
 
-        self.webview = WebKit2.WebView.new_with_user_content_manager(self._content_manager)
+        self.webview = self._new_webview()
         settings = self.webview.get_settings()
         settings.set_enable_developer_extras(False)
         settings.set_enable_write_console_messages_to_stdout(False)
@@ -75,9 +89,25 @@ class Viewer(Gtk.ScrolledWindow):
         # mostrar imágenes de rutas relativas en el disco.
         settings.set_allow_file_access_from_file_urls(True)
 
+        self.webview.connect("load-changed", self._on_load_changed)
         self.webview.connect("decide-policy", self._on_decide_policy)
         self.webview.connect("context-menu", self._on_context_menu)
         self.add(self.webview)
+
+    def _new_webview(self) -> WebKit2.WebView:
+        """Crea el WebView, en el mismo proceso web que el primero si sigue vivo."""
+        related = Viewer._shared() if Viewer._shared else None
+        if related is not None:
+            try:
+                webview = WebKit2.WebView(user_content_manager=self._content_manager, related_view=related)
+            except TypeError:
+                webview = None  # WebKit sin related-view: un proceso propio.
+            # Los mensajes de scroll e índice tienen que llegar a esta vista.
+            if webview is not None and webview.get_user_content_manager() is self._content_manager:
+                return webview
+        webview = WebKit2.WebView.new_with_user_content_manager(self._content_manager)
+        Viewer._shared = weakref.ref(webview)
+        return webview
 
     # ------------------------------------------------------------------ carga
 
@@ -99,7 +129,39 @@ class Viewer(Gtk.ScrolledWindow):
         # La barra final es importante: sin ella "img.png" se resolvería
         # respecto a la carpeta padre.
         self._base_uri = "file://" + os.path.join(directory, "")
+        self._ready = False
+        self._pending_heading = ""
         self.webview.load_html(html, self._base_uri)
+
+    @property
+    def ready(self) -> bool:
+        """``True`` si la última página cargada ya ha terminado de cargar."""
+        return self._ready
+
+    def update_body(self, body: str) -> bool:
+        """Cambia el cuerpo del documento cargado sin recargarlo.
+
+        Devuelve ``False`` (y no hace nada) si la página aún no está lista:
+        entonces hay que usar :meth:`load`.
+        """
+        if not self._ready:
+            return False
+        self._run_js("window.gleeSetBody && window.gleeSetBody(%s);" % json.dumps(body))
+        return True
+
+    def _on_load_changed(self, _webview, event) -> None:
+        if event == WebKit2.LoadEvent.STARTED:
+            self._ready = False
+        elif event == WebKit2.LoadEvent.FINISHED:
+            self._ready = True
+            if self._pending_heading:
+                self.scroll_to_heading(self._pending_heading)
+
+    def _run_js(self, script: str) -> None:
+        if hasattr(self.webview, "evaluate_javascript"):  # WebKit2GTK ≥ 2.40
+            self.webview.evaluate_javascript(script, -1, None, None, None, None, None)
+        else:
+            self.webview.run_javascript(script, None, None, None)
 
     @property
     def scroll_y(self) -> float:
@@ -143,16 +205,18 @@ class Viewer(Gtk.ScrolledWindow):
         """Desplaza el documento hasta el título con id ``heading_id``.
 
         El desplazamiento lo hace la página, así que el script de scroll
-        avisa como si fuera del usuario y la posición se guarda igual.
+        avisa como si fuera del usuario y la posición se guarda igual. Si la
+        página aún está cargando (enlace ``otro.md#id``), salta al terminar.
         """
+        if not self._ready:
+            self._pending_heading = heading_id
+            return
+        self._pending_heading = ""
         script = (
             "(function () { var el = document.getElementById(%s);"
             " if (el) el.scrollIntoView({block: 'start'}); })();" % json.dumps(heading_id)
         )
-        if hasattr(self.webview, "evaluate_javascript"):  # WebKit2GTK ≥ 2.40
-            self.webview.evaluate_javascript(script, -1, None, None, None, None, None)
-        else:
-            self.webview.run_javascript(script, None, None, None)
+        self._run_js(script)
 
     # ----------------------------------------------------------- navegación
 
@@ -166,7 +230,7 @@ class Viewer(Gtk.ScrolledWindow):
             return False
 
         uri = action.get_request().get_uri()
-        without_fragment, _fragment = urldefrag(uri)
+        without_fragment, fragment = urldefrag(uri)
         if without_fragment == self._base_uri or without_fragment == self._base_uri.rstrip("/"):
             return False  # Enlace a un #ancla del propio documento.
 
@@ -175,7 +239,7 @@ class Viewer(Gtk.ScrolledWindow):
         if parsed.scheme == "file":
             path = unquote(parsed.path)
             if path.lower().endswith(MARKDOWN_EXTENSIONS) and os.path.isfile(path):
-                self.emit("open-file", path)
+                self.emit("open-file", path, unquote(fragment))
                 return True
         self._open_external(uri)
         return True
