@@ -13,6 +13,10 @@ del sistema.
 
 - **Modo lectura** por defecto, con el Markdown renderizado: tablas, código
   resaltado, notas al pie, imágenes relativas e índice con `[TOC]`.
+- **Diagramas Mermaid**: un bloque ` ```mermaid ` se dibuja como diagrama
+  (flujo, secuencia, clases, Gantt, tarta…) con los colores del tema, también
+  en la vista previa mientras escribes. Mermaid va incluido: funciona sin
+  conexión. Si el diagrama tiene un error, se ve el texto con el mensaje.
 - **Modo edición** (**Editar → Modo edición** o `Ctrl+E`): editor con resaltado de
   sintaxis a la izquierda y vista previa en directo a la derecha.
 - **Menú superior nativo**: Archivo (nuevo, abrir, abrir carpeta, guardar, guardar como,
@@ -217,3 +221,7 @@ cualquier versión posterior, publicada por la Free Software Foundation.
 Se distribuye sin ninguna garantía. Texto completo en [LICENSE](LICENSE).
 
 Las versiones 0.1.0 a 0.5.0 se publicaron con licencia MIT.
+
+Incluye [Mermaid](https://mermaid.js.org/) (licencia MIT,
+[`gleemd/vendor/LICENSE-mermaid.txt`](gleemd/vendor/LICENSE-mermaid.txt)) para
+dibujar los diagramas.

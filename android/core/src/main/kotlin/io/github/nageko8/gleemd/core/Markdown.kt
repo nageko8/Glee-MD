@@ -12,6 +12,12 @@
  * El resaltado de código lo hace highlight.js dentro del WebView (en
  * escritorio, Pygments): buildDocument() enlaza el script y su CSS.
  *
+ * Diagramas Mermaid: los bloques ```mermaid salen como `<pre class="mermaid">`
+ * (replaceMermaid) y el script del documento carga `mermaid.min.js` de los
+ * assets solo si hay alguno, y los dibuja con los colores del tema
+ * (mermaidConfig). Es el mismo JavaScript que en escritorio (MERMAID_JS_CODE
+ * en gleemd/renderer.py): si cambias uno, cambia el otro.
+ *
  * Seguridad: el HTML dentro del Markdown se respeta (como en escritorio), pero
  * una Content-Security-Policy solo deja ejecutar los scripts de la app (con un
  * nonce aleatorio por documento) y prohíbe fetch/XHR. Así un .md descargado no
@@ -43,6 +49,7 @@ import org.commonmark.ext.heading.anchor.IdGenerator
 import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.Code
+import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Heading
 import org.commonmark.node.HtmlBlock
 import org.commonmark.node.Node
@@ -50,6 +57,9 @@ import org.commonmark.node.Paragraph
 import org.commonmark.node.Text
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Un título del documento: nivel (1 = `#`), texto plano e id en el HTML. */
 data class HeadingInfo(val level: Int, val title: String, val id: String)
@@ -75,6 +85,7 @@ object Markdown {
      */
     fun convert(text: String): Pair<String, List<HeadingInfo>> {
         val document = parser.parse(text)
+        replaceMermaid(document)
         val headings = replaceToc(document)
         return renderer.render(document) to headings
     }
@@ -124,6 +135,25 @@ object Markdown {
         return headings
     }
 
+    /**
+     * Cambia cada bloque ```mermaid por `<pre class="mermaid">` con el texto
+     * escapado (Mermaid lee el `textContent`), para que highlight.js no lo toque.
+     */
+    private fun replaceMermaid(document: Node) {
+        val blocks = mutableListOf<FencedCodeBlock>()
+        document.accept(object : AbstractVisitor() {
+            override fun visit(block: FencedCodeBlock) {
+                if (block.info.orEmpty().trim().split(Regex("\\s+")).first() == "mermaid") blocks += block
+            }
+        })
+        for (block in blocks) {
+            val html = HtmlBlock()
+            html.literal = "<pre class=\"mermaid\">${escape(block.literal.orEmpty())}</pre>\n"
+            block.insertBefore(html)
+            block.unlink()
+        }
+    }
+
     private fun plainText(node: Node): String = buildString {
         var child = node.firstChild
         while (child != null) {
@@ -142,12 +172,119 @@ fun escape(s: String): String =
     s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
 /**
+ * Configuración de `mermaid.initialize()` con los colores del tema (JSON).
+ *
+ * Usa el tema `base` de Mermaid, el único que admite colores propios; el resto
+ * los deriva Mermaid. Con `securityLevel: strict` el texto de los diagramas no
+ * puede meter HTML ni enlaces `javascript:`. Igual que `mermaid_config()` en
+ * gleemd/renderer.py.
+ */
+fun mermaidConfig(p: Palette): String = buildJsonObject {
+    put("startOnLoad", false)
+    put("securityLevel", "strict")
+    put("suppressErrorRendering", true)
+    put("theme", "base")
+    put("fontFamily", "inherit")
+    put("themeVariables", buildJsonObject {
+        put("darkMode", p.dark)
+        put("background", p.bg)
+        put("fontFamily", "inherit")
+        put("primaryColor", p.accent)
+        put("primaryTextColor", p.text)
+        put("primaryBorderColor", p.heading)
+        put("secondaryColor", p.surface)
+        put("tertiaryColor", p.codeBg)
+        put("lineColor", p.muted)
+        put("textColor", p.text)
+        put("mainBkg", p.accent)
+        put("nodeBorder", p.heading)
+        put("clusterBkg", p.surface)
+        put("clusterBorder", p.border)
+        put("noteBkgColor", p.surface)
+        put("noteTextColor", p.text)
+        put("noteBorderColor", p.border)
+        put("edgeLabelBackground", p.bg)
+    })
+}.toString()
+
+/** CSS de los diagramas Mermaid (igual que MERMAID_CSS en escritorio). */
+private const val MERMAID_CSS = """
+pre.mermaid.glee-ok { background: transparent !important; border: none; padding: 0;
+  font: inherit; text-align: center; white-space: normal; overflow-x: auto; }
+pre.mermaid.glee-ok svg { max-width: 100%; height: auto; }
+pre.mermaid.glee-error::before { content: attr(data-error); display: block; white-space: pre-wrap;
+  margin-bottom: .6em; padding-bottom: .4em; border-bottom: 1px dashed currentColor; opacity: .75; }
+"""
+
+/**
+ * JavaScript que dibuja los diagramas Mermaid (igual que MERMAID_JS_CODE en
+ * gleemd/renderer.py). Espera `mermaidSrc` y `mermaidConfig`; define
+ * `renderMermaid()`, que dibuja los `pre.mermaid` nuevos y devuelve una
+ * promesa. Guarda el SVG de cada texto para no redibujar al escribir.
+ */
+private const val MERMAID_JS_CODE = """
+  var nonce = (document.currentScript && document.currentScript.nonce) || "";
+  var mermaidCache = {}, mermaidCacheSize = 0, mermaidCount = 0, mermaidLoading = null;
+  function loadMermaid() {
+    if (!mermaidLoading) mermaidLoading = new Promise(function (ok, fail) {
+      var s = document.createElement("script");
+      s.nonce = nonce;
+      s.src = mermaidSrc;
+      s.onload = function () { window.mermaid.initialize(mermaidConfig); ok(window.mermaid); };
+      s.onerror = fail;
+      document.head.appendChild(s);
+    });
+    return mermaidLoading;
+  }
+  function showMermaid(el, entry) {
+    if (entry.svg) {
+      el.innerHTML = entry.svg;
+      el.classList.add("glee-ok");
+    } else {
+      el.classList.add("glee-error");
+      el.setAttribute("data-error", entry.error);
+    }
+  }
+  function renderMermaid() {
+    var todo = [];
+    var list = document.querySelectorAll("pre.mermaid:not([data-glee])");
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i], src = el.textContent;
+      el.setAttribute("data-glee", "");
+      if (Object.prototype.hasOwnProperty.call(mermaidCache, src)) showMermaid(el, mermaidCache[src]);
+      else todo.push([el, src]);
+    }
+    if (!todo.length || !mermaidSrc) return Promise.resolve();
+    if (mermaidCacheSize > 200) { mermaidCache = {}; mermaidCacheSize = 0; }
+    return loadMermaid().then(function (m) {
+      // De uno en uno: Mermaid no admite dibujar varios a la vez.
+      return todo.reduce(function (prev, item) {
+        return prev.then(function () {
+          var id = "glee-mermaid-" + (++mermaidCount);
+          return m.render(id, item[1]).then(function (r) {
+            return { svg: r.svg };
+          }, function (err) {
+            var tmp = document.getElementById("d" + id);
+            if (tmp) tmp.remove();
+            return { error: "Mermaid: " + ((err && err.message) || err) };
+          }).then(function (entry) {
+            mermaidCache[item[1]] = entry;
+            mermaidCacheSize++;
+            showMermaid(item[0], entry);
+          });
+        });
+      }, Promise.resolve());
+    }).catch(function () {});  // Sin mermaid.min.js: se queda el texto.
+  }
+"""
+
+/**
  * Documento HTML completo con el CSS del tema, highlight.js y el script de
- * scroll, toques y enlaces.
+ * scroll, toques, enlaces y diagramas Mermaid.
  *
  * @param scrollFraction posición de lectura a restaurar (0 = arriba, 1 = final).
- * @param assetBase URL desde la que el WebView sirve `highlight.min.js` y los
- *   estilos `hljs-light.css` / `hljs-dark.css`.
+ * @param assetBase URL desde la que el WebView sirve `highlight.min.js`,
+ *   `mermaid.min.js` y los estilos `hljs-light.css` / `hljs-dark.css`.
  */
 fun buildDocument(
     body: String,
@@ -172,7 +309,7 @@ fun buildDocument(
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escape(title)}</title>
 <link rel="stylesheet" href="$assetBase$hljsCss">
-<style>${previewCss(palette)}</style>
+<style>${previewCss(palette)}$MERMAID_CSS</style>
 </head>
 <body>
 <main id="glee-body">
@@ -182,6 +319,10 @@ $body
 <script nonce="$nonce">
 (function () {
   var bridge = window.GleeBridge;
+  var mermaidSrc = ${JsonPrimitive(assetBase + "mermaid.min.js")};
+  var mermaidConfig = ${mermaidConfig(palette)};
+$MERMAID_JS_CODE
+  var firstMermaid = renderMermaid();
   function highlight() {
     if (!window.hljs) return;
     document.querySelectorAll("pre code").forEach(function (el) {
@@ -197,8 +338,12 @@ $body
     if (target > 0) { window.scrollTo(0, target * range()); expectedY = window.scrollY; }
   }
   if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", restore); } else { restore(); }
-  // Las imágenes cambian la altura al cargar: se vuelve a restaurar al final.
-  window.addEventListener("load", function () { restore(); target = 0; });
+  // Las imágenes y los diagramas cambian la altura al cargar: se vuelve a
+  // restaurar al final.
+  window.addEventListener("load", function () {
+    restore();
+    firstMermaid.then(function () { restore(); target = 0; });
+  });
   var timer = 0, lastHint = 0;
   window.addEventListener("scroll", function () {
     var mine = Math.abs(window.scrollY - expectedY) < 2;
@@ -238,6 +383,7 @@ $body
     target = 0;
     document.getElementById("glee-body").innerHTML = html;
     highlight();
+    renderMermaid();
     window.scrollTo(0, top);
     scheduleSpy();
   };

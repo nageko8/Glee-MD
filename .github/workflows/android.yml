@@ -7,11 +7,13 @@ on:
     paths:
       - "android/**"
       - "gleemd/__init__.py"
+      - "gleemd/vendor/**"
       - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "android/**"
       - "gleemd/__init__.py"
+      - "gleemd/vendor/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

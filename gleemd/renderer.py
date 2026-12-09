@@ -21,6 +21,13 @@ Extensiones de Python-Markdown activadas (ver :data:`EXTENSIONS`):
 * ``sane_lists``: listas numeradas y con viñetas que se comportan como se espera.
 * ``toc``: ids en los encabezados (para enlaces ``#ancla``) y la marca ``[TOC]``.
 * ``codehilite``: resaltado de sintaxis con Pygments en bloques con lenguaje.
+* :class:`MermaidExtension` (propia): los bloques ```` ```mermaid ```` salen
+  como ``<pre class="mermaid">`` con el texto del diagrama, sin colorear.
+
+Diagramas Mermaid: el documento carga ``vendor/mermaid.min.js`` (incluido en
+el paquete, sin red) solo si tiene algún diagrama, y lo dibuja con los colores
+del tema (ver :func:`mermaid_config`). Si el diagrama tiene un error, se queda
+el texto con el mensaje encima.
 
 Para añadir otra extensión, añádela a :data:`EXTENSIONS` (y su configuración a
 :data:`EXTENSION_CONFIGS` si la necesita). Lista de extensiones oficiales:
@@ -32,16 +39,59 @@ Este módulo no depende de GTK.
 from __future__ import annotations
 
 import html
+import json
+import re
 import secrets
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 
 import markdown
+from markdown.extensions import Extension
+from markdown.preprocessors import Preprocessor
 
 from .themes import Palette, preview_css
 
+#: Archivo de Mermaid incluido con la app (licencia MIT, ver
+#: ``vendor/LICENSE-mermaid.txt``). Si no está, los diagramas se ven como texto.
+MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
+
+#: Bloque ```` ```mermaid ```` (o ``~~~mermaid``) hasta su cierre.
+_MERMAID_BLOCK = re.compile(
+    r"^(?P<fence>`{3,}|~{3,})[ \t]*mermaid[ \t]*\n(?P<code>.*?)^(?P=fence)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+
+
+class _MermaidPreprocessor(Preprocessor):
+    """Cambia cada bloque ```` ```mermaid ```` por ``<pre class="mermaid">``.
+
+    Va antes que ``fenced_code`` para que Pygments no lo toque. El HTML se
+    guarda en el ``htmlStash`` de Python-Markdown, así no se procesa como
+    Markdown. El texto va escapado: Mermaid lee el ``textContent``.
+    """
+
+    def run(self, lines: list[str]) -> list[str]:
+        text = "\n".join(lines)
+
+        def replace(match: re.Match) -> str:
+            code = match.group("code")
+            placeholder = self.md.htmlStash.store(f'<pre class="mermaid">{html.escape(code)}</pre>')
+            return f"\n{placeholder}\n"
+
+        return _MERMAID_BLOCK.sub(replace, text).split("\n")
+
+
+class MermaidExtension(Extension):
+    """Extensión de Python-Markdown para los bloques ```` ```mermaid ````."""
+
+    def extendMarkdown(self, md: markdown.Markdown) -> None:
+        # fenced_code va con prioridad 25: este preprocesador, antes (26).
+        md.preprocessors.register(_MermaidPreprocessor(md), "glee_mermaid", 26)
+
+
 #: Extensiones de Python-Markdown que se usan al convertir.
-EXTENSIONS: list[str] = ["extra", "sane_lists", "toc", "codehilite"]
+EXTENSIONS: list = ["extra", "sane_lists", "toc", "codehilite", MermaidExtension()]
 
 #: Opciones de cada extensión.
 EXTENSION_CONFIGS: dict[str, dict] = {
@@ -129,6 +179,116 @@ CSP = (
 BODY_ID = "glee-body"
 
 
+def mermaid_config(palette: Palette) -> dict:
+    """Configuración de ``mermaid.initialize()`` con los colores del tema.
+
+    Usa el tema ``base`` de Mermaid, el único que admite colores propios; del
+    resto de colores (flechas, notas, filas...) los deriva Mermaid. Con
+    ``securityLevel: strict`` el texto de los diagramas no puede meter HTML
+    ni enlaces ``javascript:``.
+    """
+    return {
+        "startOnLoad": False,
+        "securityLevel": "strict",
+        "suppressErrorRendering": True,
+        "theme": "base",
+        "fontFamily": "inherit",
+        "themeVariables": {
+            "darkMode": palette.dark,
+            "background": palette.bg,
+            "fontFamily": "inherit",
+            "primaryColor": palette.accent,
+            "primaryTextColor": palette.text,
+            "primaryBorderColor": palette.heading,
+            "secondaryColor": palette.surface,
+            "tertiaryColor": palette.code_bg,
+            "lineColor": palette.muted,
+            "textColor": palette.text,
+            "mainBkg": palette.accent,
+            "nodeBorder": palette.heading,
+            "clusterBkg": palette.surface,
+            "clusterBorder": palette.border,
+            "noteBkgColor": palette.surface,
+            "noteTextColor": palette.text,
+            "noteBorderColor": palette.border,
+            "edgeLabelBackground": palette.bg,
+        },
+    }
+
+
+#: CSS de los diagramas. ``.glee-ok``: ya dibujado (sin el recuadro del
+#: código). ``.glee-error``: el texto, con el mensaje de error encima.
+MERMAID_CSS = """
+pre.mermaid.glee-ok { background: transparent !important; border: none; padding: 0;
+  font: inherit; text-align: center; white-space: normal; overflow-x: auto; }
+pre.mermaid.glee-ok svg { max-width: 100%; height: auto; }
+pre.mermaid.glee-error::before { content: attr(data-error); display: block; white-space: pre-wrap;
+  margin-bottom: .6em; padding-bottom: .4em; border-bottom: 1px dashed currentColor; opacity: .75; }
+"""
+
+#: JavaScript que dibuja los diagramas Mermaid (lo mismo que en Android, en
+#: ``core/Markdown.kt``). Espera ``mermaidSrc`` (URL de mermaid.min.js, o ""
+#: si no está) y ``mermaidConfig``. Define ``renderMermaid()``, que dibuja los
+#: ``pre.mermaid`` nuevos y devuelve una promesa que se cumple al terminar.
+#: Guarda el SVG de cada texto: al escribir, los diagramas que no cambian se
+#: ponen al momento, sin parpadeo ni saltos.
+MERMAID_JS_CODE = """
+  var nonce = (document.currentScript && document.currentScript.nonce) || "";
+  var mermaidCache = {}, mermaidCacheSize = 0, mermaidCount = 0, mermaidLoading = null;
+  function loadMermaid() {
+    if (!mermaidLoading) mermaidLoading = new Promise(function (ok, fail) {
+      var s = document.createElement("script");
+      s.nonce = nonce;
+      s.src = mermaidSrc;
+      s.onload = function () { window.mermaid.initialize(mermaidConfig); ok(window.mermaid); };
+      s.onerror = fail;
+      document.head.appendChild(s);
+    });
+    return mermaidLoading;
+  }
+  function showMermaid(el, entry) {
+    if (entry.svg) {
+      el.innerHTML = entry.svg;
+      el.classList.add("glee-ok");
+    } else {
+      el.classList.add("glee-error");
+      el.setAttribute("data-error", entry.error);
+    }
+  }
+  function renderMermaid() {
+    var todo = [];
+    var list = document.querySelectorAll("pre.mermaid:not([data-glee])");
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i], src = el.textContent;
+      el.setAttribute("data-glee", "");
+      if (Object.prototype.hasOwnProperty.call(mermaidCache, src)) showMermaid(el, mermaidCache[src]);
+      else todo.push([el, src]);
+    }
+    if (!todo.length || !mermaidSrc) return Promise.resolve();
+    if (mermaidCacheSize > 200) { mermaidCache = {}; mermaidCacheSize = 0; }
+    return loadMermaid().then(function (m) {
+      // De uno en uno: Mermaid no admite dibujar varios a la vez.
+      return todo.reduce(function (prev, item) {
+        return prev.then(function () {
+          var id = "glee-mermaid-" + (++mermaidCount);
+          return m.render(id, item[1]).then(function (r) {
+            return { svg: r.svg };
+          }, function (err) {
+            var tmp = document.getElementById("d" + id);
+            if (tmp) tmp.remove();
+            return { error: "Mermaid: " + ((err && err.message) || err) };
+          }).then(function (entry) {
+            mermaidCache[item[1]] = entry;
+            mermaidCacheSize++;
+            showMermaid(item[0], entry);
+          });
+        });
+      }, Promise.resolve());
+    }).catch(function () {});  // Sin mermaid.min.js: se queda el texto.
+  }
+"""
+
+
 def build_document(body: str, palette: Palette, title: str = "", scroll_y: float = 0.0) -> str:
     """Envuelve el cuerpo HTML en un documento completo con el CSS del tema.
 
@@ -156,11 +316,14 @@ def build_document(body: str, palette: Palette, title: str = "", scroll_y: float
     4. Define ``gleeSetBody(html)``: cambia solo el cuerpo, sin recargar la
        página ni moverse. La vista previa lo usa al escribir
        (:meth:`gleemd.viewer.Viewer.update_body`).
+    5. Dibuja los diagramas Mermaid (:data:`MERMAID_JS_CODE`), al cargar y
+       tras cada ``gleeSetBody``. ``mermaid.min.js`` lleva el mismo nonce.
 
     Si la página se abre fuera de la app (sin esos manejadores) no pasa nada.
     """
-    css = preview_css(palette) + pygments_css(palette.dark)
+    css = preview_css(palette) + pygments_css(palette.dark) + MERMAID_CSS
     nonce = secrets.token_urlsafe(16)
+    mermaid_src = MERMAID_JS.as_uri() if MERMAID_JS.is_file() else ""
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -176,6 +339,10 @@ def build_document(body: str, palette: Palette, title: str = "", scroll_y: float
 </main>
 <script nonce="{nonce}">
 (function () {{
+  var mermaidSrc = {json.dumps(mermaid_src)};
+  var mermaidConfig = {json.dumps(mermaid_config(palette))};
+{MERMAID_JS_CODE}
+  var firstMermaid = renderMermaid();
   var y = {float(scroll_y)!r};
   var expectedY = -1;  // Posición puesta por restore(): no la ha movido el usuario.
   function restore() {{ if (y > 0) {{ window.scrollTo(0, y); expectedY = window.scrollY; }} }}
@@ -184,8 +351,12 @@ def build_document(body: str, palette: Palette, title: str = "", scroll_y: float
   }} else {{
     restore();
   }}
-  // Las imágenes cambian la altura al cargar: se restaura otra vez al final.
-  window.addEventListener("load", function () {{ restore(); y = 0; }});
+  // Las imágenes y los diagramas cambian la altura al cargar: se restaura
+  // otra vez al final.
+  window.addEventListener("load", function () {{
+    restore();
+    firstMermaid.then(function () {{ restore(); y = 0; }});
+  }});
   var handlers = (window.webkit && window.webkit.messageHandlers) || {{}};
   var handler = handlers.scroll;
   window.addEventListener("scroll", function () {{
@@ -214,6 +385,7 @@ def build_document(body: str, palette: Palette, title: str = "", scroll_y: float
     var top = window.scrollY;
     y = 0;
     document.getElementById("{BODY_ID}").innerHTML = html;
+    renderMermaid();
     window.scrollTo(0, top);
     schedule();
   }};

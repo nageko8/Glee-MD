@@ -14,6 +14,8 @@ panel lateral con recientes, carpetas e índice, búsqueda y **seguir donde lo d
   entrada para quitarla); en **Índice**, los títulos del documento: un toque
   salta a esa sección.
 - **Lectura**: mientras lees un documento la pantalla no se apaga sola.
+- **Diagramas Mermaid**: los bloques ` ```mermaid ` se dibujan con los colores
+  del tema, como en escritorio, sin conexión.
 - **Dock**: en lectura, **un toque sobre el documento** muestra u oculta el dock
   con las opciones del menú de escritorio. «Más» lo amplía con
   Archivo (nuevo, abrir, carpeta, guardar, guardar como, cerrar), temas,
@@ -86,4 +88,7 @@ se instalen encima.
 ## Licencias
 
 GPLv3 o posterior, como el resto de Glee MD. Incluye highlight.js (BSD-3,
-`app/src/main/assets/LICENSE-highlightjs.txt`) y usa commonmark-java (BSD-2).
+`app/src/main/assets/LICENSE-highlightjs.txt`) y Mermaid (MIT,
+`../gleemd/vendor/LICENSE-mermaid.txt`; el APK usa el mismo `mermaid.min.js`
+que escritorio, que se añade a los assets desde `gleemd/vendor/`), y usa
+commonmark-java (BSD-2).

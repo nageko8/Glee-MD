@@ -155,6 +155,28 @@ fetch/XHR ni enviar formularios. Así un `.md` con `<script>` u `onerror=` no
 ejecuta nada ni puede leer otros archivos del disco (la vista usa `file://`
 para las imágenes relativas). Es la misma idea que en Android.
 
+### Diagramas Mermaid
+
+~~~
+```mermaid … ``` ─▶ MermaidExtension (preprocesador, antes que fenced_code)
+                 ─▶ <pre class="mermaid">texto escapado</pre>
+página ─▶ renderMermaid() ─▶ ¿hay pre.mermaid nuevos?
+            ├─ texto ya dibujado (caché) ─▶ SVG al momento (sin parpadeo al escribir)
+            └─ si no ─▶ carga vendor/mermaid.min.js (una vez, <script> con el nonce)
+                      ─▶ mermaid.render() uno a uno ─▶ SVG (.glee-ok) o error (.glee-error)
+~~~
+
+`mermaid.min.js` (5,7 MB, MIT) va en `gleemd/vendor/` y solo se carga si el
+documento tiene algún diagrama. Los colores salen de la paleta
+(`renderer.mermaid_config`, tema `base` de Mermaid) y `securityLevel: strict`
+impide HTML y enlaces `javascript:` dentro de los diagramas. El script vuelve a
+restaurar el scroll cuando terminan los diagramas, porque cambian la altura.
+`gleeSetBody()` llama a `renderMermaid()` tras cambiar el cuerpo. El
+JavaScript (`MERMAID_JS_CODE`) y el CSS (`MERMAID_CSS`) son los mismos en
+`core/Markdown.kt`: si cambias uno, cambia el otro. Para actualizar Mermaid,
+cambia `gleemd/vendor/mermaid.min.js` por el `dist/mermaid.min.js` del paquete
+npm `mermaid` (y su `LICENSE`).
+
 ### Cambiar tema o modo oscuro
 
 ```
@@ -253,7 +275,8 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 | `folders.py`  | Árbol de `.md` de una carpeta | `scan_markdown_tree()`, `Node`, `MARKDOWN_EXTENSIONS` |
 | `editor.py`   | Editor GtkSourceView | `Editor` (señales `content-changed`, `modified-changed`; `get/set_cursor_offset`), `DEBOUNCE_MS` |
 | `viewer.py`   | WebView de lectura, enlaces, búsqueda, saltos a títulos | `Viewer` (señales `open-file(ruta, ancla)`, `scroll-changed`, `heading-changed`; `load`, `update_body`, `ready`, `set_scroll`, `scroll_to_heading`) |
-| `renderer.py` | Markdown → HTML y títulos, CSP | `EXTENSIONS`, `convert()`, `Heading`, `build_document()`, `CSP`, `BODY_ID`, `render()` |
+| `renderer.py` | Markdown → HTML y títulos, CSP, diagramas Mermaid | `EXTENSIONS`, `convert()`, `Heading`, `build_document()`, `CSP`, `BODY_ID`, `render()`, `MermaidExtension`, `mermaid_config()`, `MERMAID_JS` |
+| `vendor/` | Mermaid incluido (no es código Python) | `mermaid.min.js`, `LICENSE-mermaid.txt` |
 | `themes.py`   | Paletas, packs, aleatorios, paletas propias, JSON, contraste y CSS | `NORMAL_THEMES`, `PASTEL_THEMES`, `palette_normal/pastel/random()`, `random_*()`, `to_custom()`, `theme_to/from_dict()`, `readable()`, `gtk_css()` |
 | `palettes.py` | Mis paletas: un JSON por paleta | `PaletteStore` (`load_all`, `save`, `delete`, `import_file`, `export`) |
 | `palette_editor.py` | Editor de colores de una paleta | `PaletteEditor`, `SAMPLE_MD`, `contrast_warnings()` |
@@ -364,6 +387,7 @@ mano. Lista de comprobación rápida:
 17. Guardar un `.md` que es un enlace simbólico: sigue siendo un enlace, el archivo real cambia y conserva sus permisos.
 18. Un enlace `[x](otro.md#seccion)`: abre `otro.md` y salta a esa sección.
 19. Arranque con una carpeta grande en el panel: la ventana aparece enseguida y el árbol se llena después. Abrir archivos del árbol no pliega las subcarpetas abiertas.
+20. Mermaid: un `.md` con un bloque ` ```mermaid ` (`graph TD; A-->B`) y otro de secuencia: se dibujan con los colores del tema, en claro y en oscuro. Con `Ctrl+E`, edita un diagrama: la vista previa lo redibuja; los demás no parpadean. Escribe algo inválido: se ve el texto con el mensaje de error. A media lectura de un documento con diagramas, ciérralo y reábrelo: vuelve al mismo punto. Sin red funciona igual.
 
 ## App Android (`android/`)
 
@@ -376,7 +400,7 @@ Proyecto Gradle con dos módulos:
 | Escritorio (Python) | Android (Kotlin) | Notas |
 |---|---|---|
 | `themes.py` | `core/…/Themes.kt` | Port directo: mismos temas, números y JSON. `previewCss()` adaptado al móvil. Los aleatorios usan otro generador (misma semilla ≠ mismos colores). |
-| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. `Markdown.convert()` devuelve también los títulos (`HeadingInfo`) para el índice; el script avisa por `GleeBridge.onHeading` y define `gleeGoTo(id)`. El script guarda y restaura la posición como **fracción 0-1**. |
+| `renderer.py` | `core/…/Markdown.kt` | commonmark-java (tablas, tachado, autoenlaces, casillas, notas al pie, anclas, `[TOC]`) + highlight.js en el WebView. Bloques ```` ```mermaid ```` → `<pre class="mermaid">` (`replaceMermaid`) y `mermaid.min.js` de los assets, que salen de `gleemd/vendor/` (`sourceSets` en `app/build.gradle.kts`); colores con `mermaidConfig()`. `Markdown.convert()` devuelve también los títulos (`HeadingInfo`) para el índice; el script avisa por `GleeBridge.onHeading` y define `gleeGoTo(id)`. El script guarda y restaura la posición como **fracción 0-1**. |
 | `positions.py` | `core/…/Positions.kt` | `PositionBook`, con URIs `content://` como clave. |
 | `editor.py` (deshacer) | `core/…/EditHistory.kt` | Agrupa los cambios por palabras o pausas. |
 | `settings.py`, `recent.py`, `palettes.py` | `app/…/data/Store.kt` | JSON en `filesDir`: `settings.json`, `positions.json`, `palettes/*.json` y `draft.json` (cambios sin guardar, escrito en onPause por si Android cierra la app; se recupera al volver). |
@@ -449,11 +473,13 @@ Lista de comprobación en Android (con el APK del CI):
 14. Editar con vista previa (lado a lado o con el selector): al escribir, la vista no parpadea ni salta; un bloque de código nuevo sale resaltado. Desplázate en lectura, entra en edición y cambia a la vista previa: sigue en el mismo punto (no en el de al abrir).
 15. Arranque con el último documento: no parpadea la bienvenida. Con una carpeta grande en el panel, el árbol aparece antes que en la versión anterior.
 16. APK de release (R8): enlaces, índice, búsqueda, toques en el documento y temas funcionan igual que en el de depuración.
+17. Mermaid: un bloque ` ```mermaid ` se dibuja con los colores del tema (claro y oscuro, sin red); al editarlo, la vista previa lo redibuja y un error muestra el mensaje. Un toque sobre un diagrama muestra u oculta el dock.
 
 ## Empaquetado
 
 `packaging/build-deb.sh` crea `dist/gleemd_<versión>_all.deb` con
-`dpkg-deb`. Instala `/usr/bin/gleemd` y el alias `/usr/bin/glee`. La versión se lee de `gleemd/__init__.py`, así que para publicar
+`dpkg-deb`. Instala `/usr/bin/gleemd` y el alias `/usr/bin/glee`, y
+`gleemd/vendor/mermaid.min.js` junto al código (su licencia va en `copyright`). La versión se lee de `gleemd/__init__.py`, así que para publicar
 una versión nueva basta con cambiar `__version__` y volver a ejecutar el script.
 
 **Releases:** al subir una etiqueta `v<versión>`, o al lanzarlo a mano sobre

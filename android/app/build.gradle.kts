@@ -56,6 +56,9 @@ android {
         }
     }
 
+    // mermaid.min.js no se duplica: se usa el de escritorio (gleemd/vendor).
+    sourceSets["main"].assets.srcDir(rootProject.file("../gleemd/vendor"))
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

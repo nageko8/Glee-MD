@@ -8,6 +8,7 @@
 #
 # Qué instala:
 #   /usr/lib/gleemd/gleemd/*.py                  código Python
+#   /usr/lib/gleemd/gleemd/vendor/mermaid.min.js   Mermaid (diagramas, MIT)
 #   /usr/bin/gleemd, /usr/bin/glee                 lanzador (glee es un alias)
 #   /usr/share/applications/gleemd.desktop         entrada del menú (asociada a .md)
 #   /usr/share/icons/hicolor/scalable/apps/gleemd.svg
@@ -22,7 +23,7 @@ DIST="$ROOT/dist"
 
 rm -rf "$BUILD"
 mkdir -p "$BUILD/DEBIAN" \
-         "$BUILD/usr/lib/gleemd/gleemd" \
+         "$BUILD/usr/lib/gleemd/gleemd/vendor" \
          "$BUILD/usr/bin" \
          "$BUILD/usr/share/applications" \
          "$BUILD/usr/share/icons/hicolor/scalable/apps" \
@@ -30,6 +31,7 @@ mkdir -p "$BUILD/DEBIAN" \
          "$DIST"
 
 install -m 644 "$ROOT"/gleemd/*.py "$BUILD/usr/lib/gleemd/gleemd/"
+install -m 644 "$ROOT/gleemd/vendor/mermaid.min.js" "$BUILD/usr/lib/gleemd/gleemd/vendor/"
 install -m 644 "$ROOT/data/gleemd.desktop" "$BUILD/usr/share/applications/"
 install -m 644 "$ROOT/data/gleemd.svg" "$BUILD/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 "$ROOT/README.md" "$ROOT/docs/ARQUITECTURA.md" "$BUILD/usr/share/doc/gleemd/"
@@ -50,7 +52,12 @@ License: GPL-3+
  .
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+Files: usr/lib/gleemd/gleemd/vendor/mermaid.min.js
+Copyright: 2014-2022 Knut Sveidqvist
+License: Expat
 EOF
+sed 's/^$/./; s/^/ /' "$ROOT/gleemd/vendor/LICENSE-mermaid.txt" >> "$BUILD/usr/share/doc/gleemd/copyright"
 chmod 644 "$BUILD/usr/share/doc/gleemd/copyright"
 
 cat > "$BUILD/usr/bin/gleemd" <<'EOF'
