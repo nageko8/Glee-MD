@@ -249,15 +249,22 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 - `win.sidebar` es una acción booleana. El botón ☰ (`Gtk.ToggleButton`), la
   casilla de Ver → Panel lateral y `F9` la comparten, así que siempre
   están sincronizados.
-- **Cerrar arrastrando:** `MainWindow._on_paned_position` vigila la posición
-  del separador. Mientras se arrastra, `_check_collapse` comprueba cada 120 ms
-  si el botón del ratón sigue pulsado y, cuando se suelta, oculta el panel si
-  quedó por debajo de `COLLAPSE_THRESHOLD` (80 px) o, si no, guarda el ancho.
-  Así no se recuerda un ancho intermedio del arrastre para cerrarlo. Se comprueba el estado del ratón en lugar de
-  escuchar `button-release-event` porque el `Gtk.Paned` se queda ese evento
-  durante el arrastre.
-- El ancho bueno más reciente se guarda en `settings.sidebar_width` y se usa
-  al reabrir.
+- **Ancho mínimo y cerrar arrastrando:** `MainWindow._on_paned_position`
+  vigila la posición del separador. El ancho mínimo es el que pide el propio
+  panel para que quepa todo (`_sidebar_min_width`, depende del tema y la
+  fuente). Si el separador baja de ese mínimo, vuelve a él: el panel se para
+  ahí. Si se sigue arrastrando por debajo de `COLLAPSE_FRACTION` (la mitad)
+  del mínimo con el ratón pulsado, el panel se oculta en ese momento. Así nunca
+  queda recortado, ni mientras se arrastra ni al soltar.
+- Mientras se arrastra, `_save_width_on_release` comprueba cada 120 ms si el
+  botón del ratón sigue pulsado y, al soltar, guarda el ancho. Se comprueba el
+  estado del ratón en lugar de escuchar `button-release-event` porque el
+  `Gtk.Paned` se queda ese evento durante el arrastre.
+- `_on_sidebar_allocate` ensancha el panel si queda por debajo del mínimo sin
+  arrastrar: al arrancar (el mínimo se mide antes de aplicar el tema), con un
+  ancho guardado por una versión anterior o al cambiar de tema o de fuente.
+- El ancho bueno más reciente (nunca menor que el mínimo) se guarda en
+  `settings.sidebar_width` y se usa al reabrir.
 
 ## Módulos
 
@@ -268,7 +275,7 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
 | `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
 | `app.py` (carpetas) | Escaneo en segundo plano | `GleeApp.scan_folders()`, `notify_recent_changed()`, `notify_folders_changed()` |
-| `window.py`   | Ventana, documento, modos, panel | `MainWindow(app, path)`, `render(live=)`, `content_stack`, `COLLAPSE_THRESHOLD` |
+| `window.py`   | Ventana, documento, modos, panel | `MainWindow(app, path)`, `render(live=)`, `content_stack`, `COLLAPSE_FRACTION` |
 | `sidebar.py`  | Pestañas Archivos (recientes y carpetas) e Índice | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`, `heading-activated`, `page-changed`…; `set_recents`, `set_trees`, `set_current`, `set_headings`, `set_current_heading`), `MAX_SIDEBAR_RECENTS` |
 | `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
 | `positions.py` | Scroll y cursor de cada archivo | `PositionStore` (`get`, `set`, `forget`), `MAX_ITEMS` |
@@ -357,7 +364,8 @@ se guarda sola. Accede a ella con `self.app.settings.campo` y llama a
 
 ### Cambiar el umbral de cierre del panel o el retardo de la vista previa
 
-- `COLLAPSE_THRESHOLD` y `DEFAULT_SIDEBAR_WIDTH` en `window.py`.
+- `COLLAPSE_FRACTION` y `DEFAULT_SIDEBAR_WIDTH` en `window.py`. El ancho
+  mínimo del panel no es una constante: lo da su contenido.
 - `DEBOUNCE_MS` en `editor.py`.
 
 ## Pruebas
@@ -371,7 +379,9 @@ mano. Lista de comprobación rápida:
 
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
 2. `Ctrl+E`: aparecen el editor y la vista previa; al escribir se actualiza la vista sin saltar.
-3. Arrastra el borde del panel a la izquierda hasta cerrarlo; vuelve con ☰.
+3. Arrastra el borde del panel a la izquierda: se para cuando las pestañas
+   Archivos / Índice caben justas, sin recortar nada. Sigue arrastrando y se
+   oculta; vuelve con ☰ y se abre entero.
 4. Abre Ver → Temas…: los clics solo cambian la vista previa, Cancelar no cambia nada, Aplicar sí. Pulsa Aleatorizar varias veces. Prueba también Ver → Modo oscuro. Cambia el tema del sistema a uno oscuro (o claro) con la app abierta: debe seguirlo.
 5. Modifica, cierra la ventana: debe preguntar si guardar.
 6. Con `XDG_CONFIG_HOME` y `XDG_STATE_HOME` apuntando a una carpeta vacía, `./run.sh`: bienvenida de primera vez.

@@ -31,17 +31,22 @@ Estado del documento
 * El texto vive siempre en el buffer del :class:`Editor`, también en modo
   lectura; la vista renderiza ese texto.
 
-Panel lateral: cómo se cierra arrastrando
------------------------------------------
-GtkPaned no tiene la opción de "colapsar" un lado. Por eso
-:meth:`_on_paned_position` vigila la posición del separador. Mientras se
-arrastra, espera a que se suelte el botón del ratón (comprobándolo cada poco
-con :meth:`_check_collapse`): si el panel queda por debajo de
-:data:`COLLAPSE_THRESHOLD` píxeles, lo oculta del todo; si no, guarda el ancho.
-Así, el ancho que se recuerda nunca es uno intermedio del arrastre para
-cerrarlo (antes se reabría a medio cerrar, con el contenido recortado). Al ocultar el hijo de un Paned, el otro hijo ocupa todo el
-espacio. Para volver a abrirlo hay que usar el botón ☰ (o F9 / Ver → Panel
-lateral); se reabre con el último ancho válido.
+Panel lateral: ancho mínimo y cierre arrastrando
+------------------------------------------------
+GtkPaned no tiene la opción de "colapsar" un lado, y con ``shrink=True`` (que
+hace falta para poder cerrarlo arrastrando) deja el panel más estrecho que su
+contenido, recortado. Por eso :meth:`_on_paned_position` vigila el separador:
+
+* El **ancho mínimo** es el que pide el propio panel para que quepa todo (las
+  pestañas Archivos / Índice), medido con :meth:`_sidebar_min_width`. Depende
+  del tema y de la fuente, por eso no es una constante.
+* Al arrastrar hacia la izquierda, el panel **se para en ese mínimo**. Si se
+  sigue arrastrando más allá de la mitad del mínimo
+  (:data:`COLLAPSE_FRACTION`), **se oculta** en ese momento. No hay anchos
+  intermedios recortados, ni mientras se arrastra ni al soltar.
+* El ancho que se guarda nunca es menor que el mínimo, así que el panel nunca
+  se reabre recortado. Para volver a abrirlo hay que usar el botón ☰ (o F9 /
+  Ver → Panel lateral); se reabre con el último ancho válido.
 """
 
 from __future__ import annotations
@@ -56,8 +61,9 @@ from .sidebar import Sidebar
 from .viewer import Viewer
 from .welcome import WelcomePage
 
-#: Si el panel lateral queda más estrecho que esto al soltar el ratón, se cierra.
-COLLAPSE_THRESHOLD = 80
+#: Al arrastrar el separador por debajo de esta fracción del ancho mínimo del
+#: panel lateral, el panel se oculta. Entre esto y el mínimo, se queda en el mínimo.
+COLLAPSE_FRACTION = 0.5
 
 #: Ancho con el que se abre el panel si no hay uno guardado válido.
 DEFAULT_SIDEBAR_WIDTH = 240
@@ -76,7 +82,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.path: str | None = None
         self.is_welcome = True
         self._edit_split_done = False
-        self._collapse_check_id = 0
+        self._width_save_id = 0
+        self._fix_width_id = 0
         self._position_save_id = 0
         #: (ruta, paleta, carpeta base) del documento cargado en la vista. Si
         #: no cambia, al escribir solo se manda el cuerpo nuevo (ver render).
@@ -183,9 +190,10 @@ class MainWindow(Gtk.ApplicationWindow):
         # mínimo, que es lo que hace posible "cerrarlo arrastrando".
         self.outer_paned.pack1(self.sidebar, False, True)
         self.outer_paned.pack2(self.content_stack, True, False)
-        width = self.app.settings.sidebar_width
-        self.outer_paned.set_position(width if width >= COLLAPSE_THRESHOLD else DEFAULT_SIDEBAR_WIDTH)
+        self.outer_paned.set_position(self._sidebar_open_width())
         self.outer_paned.connect("notify::position", self._on_paned_position)
+        # El mínimo real solo se conoce con el tema aplicado (y cambia con él).
+        self.sidebar.connect("size-allocate", self._on_sidebar_allocate)
         root.pack_start(self.outer_paned, True, True, 0)
 
         root.show_all()
@@ -497,41 +505,74 @@ class MainWindow(Gtk.ApplicationWindow):
         settings = self.app.settings
         self.sidebar_action.set_state(GLib.Variant("b", visible))
         if visible:
-            width = settings.sidebar_width
-            if width < COLLAPSE_THRESHOLD:
-                width = DEFAULT_SIDEBAR_WIDTH
             self.sidebar.set_visible(True)
-            self.outer_paned.set_position(width)
+            self.outer_paned.set_position(self._sidebar_open_width())
         else:
             self.sidebar.set_visible(False)
         settings.sidebar_visible = visible
         self.app.save_settings()
 
+    def _sidebar_min_width(self) -> int:
+        """Ancho mínimo con el que cabe todo el contenido del panel lateral."""
+        minimum, _natural = self.sidebar.get_preferred_width()
+        return max(minimum, 1)
+
+    def _sidebar_open_width(self) -> int:
+        """Ancho con el que abrir el panel: el guardado, pero nunca menos del mínimo."""
+        width = self.app.settings.sidebar_width
+        if width <= 0:
+            width = DEFAULT_SIDEBAR_WIDTH
+        return max(width, self._sidebar_min_width())
+
     def _on_paned_position(self, paned, _pspec) -> None:
         """Vigila el separador del panel (ver docstring del módulo)."""
         if not self.sidebar.get_visible():
             return
-        if self._mouse_button_down():
-            # Arrastrando: se decide al soltar.
-            if not self._collapse_check_id:
-                self._collapse_check_id = GLib.timeout_add(120, self._check_collapse)
-            return
         position = paned.get_position()
-        if position >= COLLAPSE_THRESHOLD:
-            self.app.settings.sidebar_width = position
-
-    def _check_collapse(self) -> bool:
-        """Al soltar el ratón: cierra el panel si quedó estrecho o guarda su ancho."""
-        if self._mouse_button_down():
-            return GLib.SOURCE_CONTINUE  # Sigue arrastrando: volver a mirar luego.
-        self._collapse_check_id = 0
-        if not self.sidebar.get_visible():
-            return GLib.SOURCE_REMOVE
-        position = self.outer_paned.get_position()
-        if position < COLLAPSE_THRESHOLD:
+        minimum = self._sidebar_min_width()
+        if position >= minimum:
+            if not self._mouse_button_down():
+                self.app.settings.sidebar_width = position
+            elif not self._width_save_id:
+                # Arrastrando: el ancho se guarda al soltar.
+                self._width_save_id = GLib.timeout_add(120, self._save_width_on_release)
+            return
+        if self._mouse_button_down() and position < minimum * COLLAPSE_FRACTION:
+            # Se ha seguido arrastrando más allá del mínimo: se oculta.
             self.set_sidebar_visible(False)  # Se reabrirá con el último ancho bueno.
         else:
-            self.app.settings.sidebar_width = position
+            # Más estrecho que su contenido: se queda en el mínimo.
+            paned.set_position(minimum)
+
+    def _on_sidebar_allocate(self, sidebar, _allocation) -> None:
+        """Si el panel ha quedado más estrecho que su contenido, lo ensancha.
+
+        Pasa al arrancar (el mínimo se mide antes de aplicar el tema) o al
+        cambiar de tema o de fuente. Mientras se arrastra no se toca: lo
+        decide :meth:`_on_paned_position`.
+        """
+        if self._fix_width_id or self._mouse_button_down():
+            return
+        if sidebar.get_visible() and self.outer_paned.get_position() < self._sidebar_min_width():
+            # En un idle: cambiar la posición dentro de size-allocate no vale.
+            self._fix_width_id = GLib.idle_add(self._fix_sidebar_width)
+
+    def _fix_sidebar_width(self) -> bool:
+        """Abre el separador a un ancho en el que cabe el contenido (ver arriba)."""
+        self._fix_width_id = 0
+        if self.sidebar.get_visible():
+            self.outer_paned.set_position(self._sidebar_open_width())
+        return GLib.SOURCE_REMOVE
+
+    def _save_width_on_release(self) -> bool:
+        """Espera a que se suelte el ratón y guarda el ancho final del panel."""
+        if self._mouse_button_down():
+            return GLib.SOURCE_CONTINUE  # Sigue arrastrando: volver a mirar luego.
+        self._width_save_id = 0
+        if self.sidebar.get_visible():
+            self.app.settings.sidebar_width = max(
+                self.outer_paned.get_position(), self._sidebar_min_width()
+            )
         return GLib.SOURCE_REMOVE
 
     def _mouse_button_down(self) -> bool:
