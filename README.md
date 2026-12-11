@@ -34,8 +34,9 @@ del sistema.
 - **Panel lateral** con **Recientes** arriba (los 4 últimos, plegable) y las
   carpetas debajo:
   - el botón **☰** de la esquina superior izquierda lo abre y lo cierra;
-  - arrastrando su borde puedes cambiarle el ancho;
-  - si lo arrastras hasta casi cerrarlo, se cierra del todo;
+  - arrastrando su borde puedes cambiarle el ancho, hasta un mínimo en el que
+    todo cabe sin recortarse;
+  - si sigues arrastrando más allá de ese mínimo, se cierra del todo;
   - para volver a abrirlo, pulsa ☰ (o `F9`).
 - **Índice** del documento: en la pestaña **Índice** del panel lateral están los
   títulos (`#`, `##`, `###`...) en árbol. Un clic salta a esa sección y, mientras
