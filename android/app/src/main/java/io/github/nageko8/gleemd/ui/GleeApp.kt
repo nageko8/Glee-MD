@@ -425,8 +425,8 @@ private fun AboutDialog(onDismiss: () -> Unit, onSource: () -> Unit) {
         text = {
             Text(
                 "Lector y editor de Markdown con temas de colores.\n\n" +
-                    "Licencia GPLv3 o posterior. Resaltado de código con highlight.js (BSD-3) " +
-                    "y Markdown con commonmark-java (BSD-2).",
+                    "Licencia GPLv3 o posterior. Resaltado de código con highlight.js (BSD-3), " +
+                    "diagramas con Mermaid (MIT) y Markdown con commonmark-java (BSD-2).",
             )
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },

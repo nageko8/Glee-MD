@@ -141,6 +141,26 @@ def test_render_document_includes_theme_and_scroll():
     assert "<p>hola</p>" in doc
 
 
+def test_mermaid_blocks_are_not_highlighted():
+    html = renderer.markdown_to_html(
+        "```mermaid\ngraph TD\n  A-->B & <x>\n```\n\n~~~ mermaid\npie\n~~~\n\n```python\nx = 1\n```\n"
+    )
+    assert '<pre class="mermaid">graph TD\n  A--&gt;B &amp; &lt;x&gt;\n</pre>' in html
+    assert '<pre class="mermaid">pie\n</pre>' in html
+    assert html.count('class="codehilite"') == 1  # solo el de Python
+
+
+def test_render_document_loads_mermaid_with_theme_colors():
+    palette = themes.find_theme("rosa").palette(True)
+    doc = renderer.render("hola", palette)
+    assert renderer.MERMAID_JS.is_file()
+    assert renderer.MERMAID_JS.as_uri() in doc
+    config = renderer.mermaid_config(palette)
+    assert config["securityLevel"] == "strict"
+    assert config["themeVariables"]["primaryColor"] == palette.accent
+    assert config["themeVariables"]["darkMode"] is True
+
+
 def test_render_is_stateless_between_calls():
     # Las notas al pie no deben acumularse entre documentos.
     first = renderer.markdown_to_html("a[^1]\n\n[^1]: uno")

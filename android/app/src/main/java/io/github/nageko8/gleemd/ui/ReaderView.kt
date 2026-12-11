@@ -5,7 +5,7 @@
  *
  *  * Carga el HTML con la base https://gleemd.local/doc/<carpeta>/ y atiende
  *    esas peticiones en shouldInterceptRequest: /_assets/ sale de los assets
- *    de la app (highlight.js) y /doc/ de la carpeta abierta en el panel
+ *    de la app (highlight.js, mermaid.min.js) y /doc/ de la carpeta abierta en el panel
  *    (imágenes relativas). Nada sale a la red salvo imágenes http(s).
  *  * El script del documento (core/Markdown.kt) habla con la app por el
  *    puente `GleeBridge`: un toque fuera de un enlace (muestra u oculta el
@@ -20,6 +20,7 @@
  *    en edición o cambiar de vista) vuelve a la posición actual con
  *    `gleeRestore`, no a la que llevaba la página al generarse.
  *  * Los assets (highlight.js, 127 KB) se leen una sola vez y se guardan en memoria.
+ *    mermaid.min.js (5,7 MB) solo se pide si el documento tiene un diagrama.
  */
 package io.github.nageko8.gleemd.ui
 

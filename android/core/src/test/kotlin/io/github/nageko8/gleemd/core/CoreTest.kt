@@ -132,6 +132,24 @@ class MarkdownTest {
         assertTrue("window.gleeGoTo" in doc)
     }
 
+    @Test fun bloquesMermaid() {
+        val html = Markdown.toHtml("```mermaid\ngraph TD\n  A-->B & <x>\n```\n\n```kotlin\nval x = 1\n```\n")
+        assertTrue("<pre class=\"mermaid\">graph TD\n  A--&gt;B &amp; &lt;x&gt;\n</pre>" in html)
+        assertTrue("language-kotlin" in html)
+        assertTrue("language-mermaid" !in html)
+    }
+
+    @Test fun documentoCargaMermaidConColoresDelTema() {
+        val p = findTheme("azul")!!.palette(true)
+        val doc = render("hola", p)
+        assertTrue("mermaid.min.js" in doc)
+        val config = Json.parseToJsonElement(mermaidConfig(p)) as JsonObject
+        val vars = config["themeVariables"] as JsonObject
+        assertEquals("\"${p.accent}\"", vars["primaryColor"].toString())
+        assertEquals("true", vars["darkMode"].toString())
+        assertEquals("\"strict\"", config["securityLevel"].toString())
+    }
+
     @Test fun documentoSeActualizaSinRecargar() {
         val doc = render("hola", findTheme("azul")!!.palette(false))
         assertTrue("<main id=\"glee-body\">" in doc)
