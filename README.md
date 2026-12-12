@@ -17,6 +17,8 @@ del sistema.
   (flujo, secuencia, clases, Gantt, tarta…) con los colores del tema, también
   en la vista previa mientras escribes. Mermaid va incluido: funciona sin
   conexión. Si el diagrama tiene un error, se ve el texto con el mensaje.
+  Un ` ```mermaid ` de ejemplo dentro de otro bloque de código se queda como
+  código.
 - **Modo edición** (**Editar → Modo edición** o `Ctrl+E`): editor con resaltado de
   sintaxis a la izquierda y vista previa en directo a la derecha.
 - **Menú superior nativo**: Archivo (nuevo, abrir, abrir carpeta, guardar, guardar como,
@@ -66,6 +68,11 @@ del sistema.
   `~/.local/state/gleemd/positions.json`).
 - Avisa antes de perder cambios sin guardar, recuerda el tamaño de la ventana
   y el panel, y los enlaces a otros `.md` se abren dentro de la app.
+- **Respeta la codificación** de cada archivo: los `.md` antiguos en Latin-1 o
+  Windows-1252 se leen sin estropear tildes ni eñes y se guardan en la misma
+  codificación (el título la muestra entre corchetes). Si escribes algo que
+  esa codificación no admite, como un emoji, pregunta antes si guardar en
+  UTF-8. Los archivos UTF-8 con BOM conservan su BOM.
 
 ## Android
 

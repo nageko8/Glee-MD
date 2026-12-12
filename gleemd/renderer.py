@@ -48,6 +48,7 @@ from pathlib import Path
 
 import markdown
 from markdown.extensions import Extension
+from markdown.extensions.fenced_code import FencedBlockPreprocessor
 from markdown.preprocessors import Preprocessor
 
 from .themes import Palette, preview_css
@@ -56,12 +57,6 @@ from .themes import Palette, preview_css
 #: ``vendor/LICENSE-mermaid.txt``). Si no está, los diagramas se ven como texto.
 MERMAID_JS = Path(__file__).resolve().parent / "vendor" / "mermaid.min.js"
 
-#: Bloque ```` ```mermaid ```` (o ``~~~mermaid``) hasta su cierre.
-_MERMAID_BLOCK = re.compile(
-    r"^(?P<fence>`{3,}|~{3,})[ \t]*mermaid[ \t]*\n(?P<code>.*?)^(?P=fence)[ \t]*$",
-    re.MULTILINE | re.DOTALL,
-)
-
 
 class _MermaidPreprocessor(Preprocessor):
     """Cambia cada bloque ```` ```mermaid ```` por ``<pre class="mermaid">``.
@@ -69,17 +64,27 @@ class _MermaidPreprocessor(Preprocessor):
     Va antes que ``fenced_code`` para que Pygments no lo toque. El HTML se
     guarda en el ``htmlStash`` de Python-Markdown, así no se procesa como
     Markdown. El texto va escapado: Mermaid lee el ``textContent``.
+
+    Los bloques se buscan con la misma expresión regular que ``fenced_code``
+    (``FENCED_BLOCK_RE``) y en el mismo orden: así solo es un diagrama lo que
+    Python-Markdown trataría como un bloque de código propio. Un
+    ```` ```mermaid ```` que va de ejemplo *dentro* de otro bloque (por
+    ejemplo, un ```` ````markdown ````) sigue siendo código.
     """
+
+    FENCED_BLOCK_RE = FencedBlockPreprocessor.FENCED_BLOCK_RE
 
     def run(self, lines: list[str]) -> list[str]:
         text = "\n".join(lines)
 
         def replace(match: re.Match) -> str:
+            if match.group("lang") != "mermaid":
+                return match.group(0)  # Otro bloque de código: tal cual.
             code = match.group("code")
             placeholder = self.md.htmlStash.store(f'<pre class="mermaid">{html.escape(code)}</pre>')
             return f"\n{placeholder}\n"
 
-        return _MERMAID_BLOCK.sub(replace, text).split("\n")
+        return self.FENCED_BLOCK_RE.sub(replace, text).split("\n")
 
 
 class MermaidExtension(Extension):

@@ -1,4 +1,4 @@
-"""Pruebas de la lógica sin interfaz: temas, paletas, renderizado, configuración, recientes, posiciones y carpetas.
+"""Pruebas de la lógica sin interfaz: temas, paletas, renderizado, configuración, recientes, posiciones, carpetas y codificación de archivos.
 
 Ejecutar desde la raíz del repo:  python3 -m pytest tests/
 """
@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from gleemd import renderer, themes
+from gleemd import renderer, textfile, themes
 from gleemd.positions import PositionStore
 from gleemd.recent import RecentFiles
 from gleemd.settings import Settings
@@ -150,6 +150,22 @@ def test_mermaid_blocks_are_not_highlighted():
     assert html.count('class="codehilite"') == 1  # solo el de Python
 
 
+def test_mermaid_example_inside_another_code_block_stays_code():
+    # Un ```mermaid de ejemplo dentro de un bloque de 4 comillas es código, no diagrama.
+    html = renderer.markdown_to_html(
+        "````markdown\nEjemplo:\n```mermaid\ngraph TD; A-->B\n```\n````\n\n```mermaid\npie\n```\n"
+    )
+    assert html.count('<pre class="mermaid">') == 1
+    assert '<pre class="mermaid">pie\n</pre>' in html
+    assert "```mermaid" in html.replace('<span class="sb">', "").replace("</span>", "")
+
+
+def test_mermaid_after_other_code_blocks():
+    html = renderer.markdown_to_html("```python\n```\n\nTexto\n\n~~~mermaid\nA-->B\n~~~\n\n```\nsin cerrar\n")
+    assert '<pre class="mermaid">A--&gt;B\n</pre>' in html
+    assert "sin cerrar" in html
+
+
 def test_render_document_loads_mermaid_with_theme_colors():
     palette = themes.find_theme("rosa").palette(True)
     doc = renderer.render("hola", palette)
@@ -278,6 +294,20 @@ def test_recent_tolerates_bad_file(tmp_path):
     store = tmp_path / "recent.json"
     store.write_text('{"no": "es una lista"}')
     assert RecentFiles(store).items == []
+
+
+def test_recent_keeps_changes_in_memory_if_disk_fails(tmp_path):
+    # La app (save_quietly) sigue con la lista en memoria si no se puede guardar.
+    blocker = tmp_path / "no-es-carpeta"
+    blocker.write_text("")
+    recent = RecentFiles(blocker / "recent.json")
+    with pytest.raises(OSError):
+        recent.add(str(tmp_path / "a.md"))
+    assert recent.items == [str(tmp_path / "a.md")]
+    positions = PositionStore(blocker / "positions.json")
+    with pytest.raises(OSError):
+        positions.set(str(tmp_path / "a.md"), scroll=10.0, cursor=3)
+    assert positions.get(str(tmp_path / "a.md")).cursor == 3
 
 
 # ------------------------------------------------------------------ carpetas
@@ -502,3 +532,51 @@ def test_first_run_theme_is_a_pastel_from_the_pack():
         assert themes.pick_pastel(seed) in themes.PASTEL_THEMES
     assert themes.pick_pastel(3) == themes.pick_pastel(3)
     assert len({themes.pick_pastel(seed).id for seed in range(1, 60)}) > 1
+
+
+# ------------------------------------------------------------- codificación
+
+
+@pytest.mark.parametrize(
+    "data, encoding, text",
+    [
+        ("café ñ €\n".encode("utf-8"), "utf-8", "café ñ €\n"),
+        (b"\xef\xbb\xbf# T\xc3\xadtulo\n", "utf-8-sig", "# Título\n"),
+        ("café ñ “€”\n".encode("cp1252"), "cp1252", "café ñ “€”\n"),
+        (b"caf\xe9 \x81\n", "latin-1", "café \x81\n"),  # 0x81 no existe en cp1252
+    ],
+)
+def test_decode_detects_encoding(data, encoding, text):
+    assert textfile.decode(data) == (text, encoding)
+
+
+def test_decode_and_encode_round_trip_without_losses():
+    for original in (
+        "Ñandú, pingüino y acción\n".encode("latin-1"),
+        "Comillas “así” y 3 €\n".encode("cp1252"),
+        b"\xef\xbb\xbfcon BOM \xc3\xb1\n",
+        bytes(range(256)).replace(b"\r", b""),
+    ):
+        text, encoding = textfile.decode(original)
+        assert "\ufffd" not in text
+        assert textfile.encode(text, encoding) == original
+
+
+def test_decode_normalizes_newlines():
+    assert textfile.decode(b"a\r\nb\rc\n") == ("a\nb\nc\n", "utf-8")
+
+
+def test_encode_refuses_characters_the_encoding_cannot_hold():
+    with pytest.raises(textfile.UnencodableError) as info:
+        textfile.encode("hola 🙂 adiós", "latin-1")
+    assert info.value.char == "🙂"
+    assert info.value.encoding == "latin-1"
+    assert textfile.encode("hola 🙂", "utf-8") == "hola 🙂".encode("utf-8")
+
+
+def test_read_file(tmp_path):
+    path = tmp_path / "viejo.md"
+    path.write_bytes("# Canción\r\n".encode("cp1252"))
+    assert textfile.read_file(str(path)) == ("# Canción\n", "cp1252")
+    assert textfile.display_name("cp1252") == "Windows-1252"
+    assert textfile.is_utf8("utf-8-sig") and not textfile.is_utf8("cp1252")
