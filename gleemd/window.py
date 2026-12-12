@@ -27,6 +27,10 @@ la app se cierra de golpe. :meth:`open_file` los restaura.
 Estado del documento
 --------------------
 * ``self.path``: ruta del archivo abierto, o ``None`` si no se ha guardado.
+* ``self.encoding``: codificación con la que se leyó el archivo y con la que
+  se guarda (:mod:`gleemd.textfile`). UTF-8 en los documentos nuevos. Si no
+  es UTF-8, el título la muestra entre corchetes; si el texto ya no cabe en
+  ella, al guardar se pregunta si pasarlo a UTF-8.
 * ``self.is_welcome``: se muestra la pantalla de bienvenida (no hay documento).
 * El texto vive siempre en el buffer del :class:`Editor`, también en modo
   lectura; la vista renderiza ese texto.
@@ -54,7 +58,7 @@ from __future__ import annotations
 import os
 import shutil
 
-from . import APP_NAME, renderer
+from . import APP_NAME, renderer, textfile
 from .editor import Editor
 from .gtk_deps import Gdk, Gio, GLib, Gtk
 from .sidebar import Sidebar
@@ -80,6 +84,7 @@ class MainWindow(Gtk.ApplicationWindow):
         super().__init__(application=app, title=APP_NAME)
         self.app = app
         self.path: str | None = None
+        self.encoding = textfile.DEFAULT_ENCODING
         self.is_welcome = True
         self._edit_split_done = False
         self._width_save_id = 0
@@ -253,6 +258,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _show_welcome(self) -> None:
         """Muestra la pantalla de bienvenida (estado "sin documento")."""
         self.path = None
+        self.encoding = textfile.DEFAULT_ENCODING
         self.is_welcome = True
         self.editor.set_text("")
         self.viewer.reset_scroll()
@@ -296,14 +302,14 @@ class MainWindow(Gtk.ApplicationWindow):
         """
         path = os.path.abspath(path)
         try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                text = fh.read()
+            text, encoding = textfile.read_file(path)
         except OSError as exc:
             self._error_dialog("No se pudo abrir el archivo", f"{path}\n\n{exc.strerror or exc}")
             return False
 
         self.save_position()  # La del archivo que se deja.
         self.path = path
+        self.encoding = encoding
         self.is_welcome = False
         self._show_document()
         self.editor.set_text(text)
@@ -326,6 +332,7 @@ class MainWindow(Gtk.ApplicationWindow):
         """Empieza un documento vacío, directamente en modo edición."""
         self.save_position()
         self.path = None
+        self.encoding = textfile.DEFAULT_ENCODING
         self.is_welcome = False
         self._show_document()
         self.editor.set_text("")
@@ -386,12 +393,25 @@ class MainWindow(Gtk.ApplicationWindow):
         Si ``path`` es un enlace simbólico se escribe en el archivo al que
         apunta (el enlace sigue siendo un enlace), y el archivo conserva sus
         permisos.
+
+        Se guarda en :attr:`encoding`. Si el texto tiene caracteres que esa
+        codificación no admite, pregunta si guardar en UTF-8 (y devuelve
+        ``False`` si el usuario cancela).
         """
+        text = self.editor.get_text()
+        try:
+            data = textfile.encode(text, self.encoding)
+        except textfile.UnencodableError as exc:
+            if not self._confirm_utf8(exc):
+                return False
+            self.encoding = textfile.DEFAULT_ENCODING
+            data = textfile.encode(text, self.encoding)
+            self._update_title()
         target = os.path.realpath(path)
         tmp = f"{target}.gleemd-tmp"
         try:
-            with open(tmp, "w", encoding="utf-8") as fh:
-                fh.write(self.editor.get_text())
+            with open(tmp, "wb") as fh:
+                fh.write(data)
             if os.path.exists(target):
                 shutil.copymode(target, tmp)
             os.replace(tmp, target)
@@ -404,6 +424,27 @@ class MainWindow(Gtk.ApplicationWindow):
             return False
         self.editor.set_modified(False)
         return True
+
+    def _confirm_utf8(self, exc: textfile.UnencodableError) -> bool:
+        """El texto no cabe en la codificación del archivo: ¿guardar en UTF-8?"""
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.WARNING,
+            buttons=Gtk.ButtonsType.NONE,
+            text="¿Guardar en UTF-8?",
+        )
+        dialog.format_secondary_text(
+            f"El archivo está en {textfile.display_name(exc.encoding)}, y «{exc.char}» "
+            "(y quizá otros caracteres) no se pueden guardar en esa codificación.\n\n"
+            "Si lo guardas en UTF-8 no se pierde nada, pero los programas antiguos "
+            "que esperen la codificación anterior podrían mostrar mal las tildes."
+        )
+        dialog.add_buttons("_Cancelar", Gtk.ResponseType.CANCEL, "Guardar en _UTF-8", Gtk.ResponseType.ACCEPT)
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        response = dialog.run()
+        dialog.destroy()
+        return response == Gtk.ResponseType.ACCEPT
 
     def confirm_discard(self) -> bool:
         """Si hay cambios sin guardar, pregunta qué hacer.
@@ -639,7 +680,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def _remember_recent(self, path: str) -> None:
         """Añade ``path`` a recientes (los de la app y los del sistema)."""
-        self.app.recent.add(path)
+        self.app.save_quietly("los recientes", self.app.recent.add, path)
         try:
             Gtk.RecentManager.get_default().add_item(Gio.File.new_for_path(path).get_uri())
         except Exception:  # noqa: BLE001 - los recientes del sistema son opcionales
@@ -647,11 +688,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.app.notify_recent_changed()
 
     def _remove_recent(self, path: str) -> None:
-        self.app.recent.remove(path)
+        self.app.save_quietly("los recientes", self.app.recent.remove, path)
         self.app.notify_recent_changed()
 
     def _clear_recents(self) -> None:
-        self.app.recent.clear()
+        self.app.save_quietly("los recientes", self.app.recent.clear)
         self.app.notify_recent_changed()
 
     def _ask_remove_missing(self, path: str) -> None:
@@ -750,7 +791,10 @@ class MainWindow(Gtk.ApplicationWindow):
             self._position_save_id = 0
         if self.is_welcome or not self.path:
             return
-        self.app.positions.set(self.path, self.viewer.scroll_y, self.editor.get_cursor_offset())
+        self.app.save_quietly(
+            "la posición de lectura",
+            self.app.positions.set, self.path, self.viewer.scroll_y, self.editor.get_cursor_offset(),
+        )
 
     def _on_viewer_scrolled(self, _viewer, _y: float) -> None:
         """Guarda la posición un rato después de dejar de desplazarse."""
@@ -766,11 +810,16 @@ class MainWindow(Gtk.ApplicationWindow):
     # ============================================================ utilidades
 
     def _update_title(self) -> None:
-        """Actualiza el título de la ventana: «• nombre — Glee MD» (• = sin guardar)."""
+        """Actualiza el título de la ventana: «• nombre — Glee MD» (• = sin guardar).
+
+        Si el archivo no está en UTF-8, añade la codificación: «nombre [Windows-1252]».
+        """
         if self.is_welcome:
             name = "Bienvenida"
         else:
             name = os.path.basename(self.path) if self.path else "Sin título"
+            if not textfile.is_utf8(self.encoding):
+                name += f" [{textfile.display_name(self.encoding)}]"
         modified = (not self.is_welcome) and self.editor.is_modified()
         self.set_title(f"{'• ' if modified else ''}{name} — {APP_NAME}")
 

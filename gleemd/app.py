@@ -19,6 +19,9 @@ Qué vive en la aplicación (compartido por todas las ventanas):
   el ``Gtk.CssProvider`` que colorea la interfaz.
 * ``menu_model``: el modelo del menú Archivo/Editar/Ver/Ayuda. Cada ventana
   crea su ``Gtk.MenuBar`` a partir de él.
+* :meth:`GleeApp.save_quietly`: guarda en disco lo no crítico (configuración,
+  recientes, carpetas, posiciones). Si falla (disco lleno, carpeta sin
+  permisos), se avisa por consola y la sesión sigue con los datos en memoria.
 * Los árboles de las carpetas del panel. Se escanean en un hilo aparte
   (:meth:`GleeApp.scan_folders`), así la ventana aparece sin esperar al disco.
 
@@ -349,7 +352,7 @@ class GleeApp(Gtk.Application):
     def add_folder(self, path: str) -> None:
         """Añade ``path`` al panel lateral (o lo sube arriba si ya estaba) y lo despliega."""
         path = os.path.abspath(path)
-        self.folders.add(path)
+        self.save_quietly("las carpetas del panel", self.folders.add, path)
         self.settings.collapsed_folders = [p for p in self.settings.collapsed_folders if p != path]
         self.save_settings()
         self.scan_folders([path])
@@ -357,7 +360,7 @@ class GleeApp(Gtk.Application):
 
     def remove_folder(self, path: str) -> None:
         """Quita ``path`` del panel lateral (no borra nada del disco)."""
-        self.folders.remove(path)
+        self.save_quietly("las carpetas del panel", self.folders.remove, path)
         self._trees.pop(path, None)
         self._scan_generation.pop(path, None)
         self.settings.collapsed_folders = [p for p in self.settings.collapsed_folders if p != path]
@@ -434,7 +437,19 @@ class GleeApp(Gtk.Application):
         """Guarda la configuración, avisando por consola si falla (no es crítico)."""
         if self.settings is None:
             return
+        self.save_quietly("la configuración", self.settings.save)
+
+    def save_quietly(self, what: str, func, *args) -> bool:
+        """Llama a ``func(*args)``, que guarda algo en disco, sin dejar que un fallo rompa la interfaz.
+
+        Sirve para lo que no es crítico (configuración, recientes, carpetas,
+        posiciones): si el disco está lleno o la carpeta no se puede escribir,
+        el cambio se queda en memoria durante la sesión y solo se avisa por
+        consola. Devuelve si se guardó. ``what`` dice qué era («los recientes»).
+        """
         try:
-            self.settings.save()
+            func(*args)
         except OSError as exc:
-            print(f"{APP_SLUG}: no se pudo guardar la configuración: {exc}")
+            print(f"{APP_SLUG}: no se pudo guardar {what}: {exc}")
+            return False
+        return True

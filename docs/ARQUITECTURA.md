@@ -26,7 +26,7 @@ docstring inicial con los detalles.
                   │  └───────────────────────────────────────────────────────────────────┘       │
                   └───────────────────────────────────────────────────────────────────────────────┘
 
-   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py · folders.py · positions.py
+   Lógica sin GTK (testeable):  themes.py · renderer.py · settings.py · recent.py · folders.py · positions.py · textfile.py
 ```
 
 **Regla de dependencias:** los módulos sin GTK no importan nada de GTK, y los
@@ -42,6 +42,7 @@ coordina lo que es común a todas las ventanas.
 Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
   └─▶ MainWindow.request_open(path)      (pregunta si hay cambios: confirm_discard)
         └─▶ MainWindow.open_file(path)
+              ├─ textfile.read_file()     (texto + codificación: UTF-8, Windows-1252 o Latin-1)
               ├─ save_position()          (guarda dónde se quedó el archivo anterior)
               ├─ editor.set_text(texto)   (sin historial de deshacer, "no modificado")
               ├─ app.positions.get(path) ─▶ viewer.set_scroll(y) + editor.set_cursor_offset(n)
@@ -51,6 +52,14 @@ Archivo → Abrir… / clic en reciente / enlace a .md / "gleemd x.md"
               └─ _remember_recent(path) ─▶ app.recent.add ─▶ app.notify_recent_changed
                                                              └─▶ cada ventana: refresh_recents()
 ```
+
+**Codificación:** `textfile.decode` prueba UTF-8 estricto (con o sin BOM) y,
+si no lo es, Windows-1252 y después Latin-1, que acepta cualquier byte: nunca
+se cambia nada por `�`. La ventana guarda la codificación en `self.encoding`
+y `_write` la usa con `textfile.encode`. Si el texto ya no cabe en ella (un
+emoji en un archivo Latin-1), `encode` lanza `UnencodableError` y la ventana
+pregunta si guardar en UTF-8 (`_confirm_utf8`). Si no es UTF-8, el título la
+muestra: «notas.md [Windows-1252] — Glee MD».
 
 Un enlace `otro.md#seccion` llega con su ancla (señal `open-file(ruta, ancla)`):
 tras abrir el archivo, `Viewer.scroll_to_heading` salta en cuanto termina de
@@ -158,7 +167,8 @@ para las imágenes relativas). Es la misma idea que en Android.
 ### Diagramas Mermaid
 
 ~~~
-```mermaid … ``` ─▶ MermaidExtension (preprocesador, antes que fenced_code)
+```mermaid … ``` ─▶ MermaidExtension (preprocesador, antes que fenced_code,
+                    con su misma expresión regular: FENCED_BLOCK_RE)
                  ─▶ <pre class="mermaid">texto escapado</pre>
 página ─▶ renderMermaid() ─▶ ¿hay pre.mermaid nuevos?
             ├─ texto ya dibujado (caché) ─▶ SVG al momento (sin parpadeo al escribir)
@@ -275,6 +285,7 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 | `gtk_deps.py` | `gi.require_version` en un único sitio | — |
 | `app.py`      | Aplicación, menú, atajos, tema global | `ACCELERATORS`, `build_menu_model()`, `GleeApp.apply_theme()` |
 | `app.py` (carpetas) | Escaneo en segundo plano | `GleeApp.scan_folders()`, `notify_recent_changed()`, `notify_folders_changed()` |
+| `app.py` (disco) | Guardar lo no crítico sin romper la interfaz | `GleeApp.save_quietly(qué, función, *args)`, `save_settings()` |
 | `window.py`   | Ventana, documento, modos, panel | `MainWindow(app, path)`, `render(live=)`, `content_stack`, `COLLAPSE_FRACTION` |
 | `sidebar.py`  | Pestañas Archivos (recientes y carpetas) e Índice | `Sidebar` (señales `file-activated`, `folder-removed`, `folder-toggled`, `open-folder-requested`, `heading-activated`, `page-changed`…; `set_recents`, `set_trees`, `set_current`, `set_headings`, `set_current_heading`), `MAX_SIDEBAR_RECENTS` |
 | `welcome.py`  | Pantalla de bienvenida | `WelcomePage.set_mode()`, señal `continue-requested` |
@@ -290,6 +301,7 @@ scroll en la vista ─▶ script (canal "heading") ─▶ Viewer "heading-change
 | `themes_dialog.py` | Ventana emergente de temas | `ThemesDialog`, `ThemeCard`, `Swatch` |
 | `settings.py` | `config.json` | `Settings` |
 | `recent.py`   | `recent.json` y `folders.json` | `RecentFiles`, `default_folders_path()` |
+| `textfile.py` | Leer y guardar documentos sin estropear su codificación | `read_file()`, `decode()`, `encode()`, `UnencodableError`, `display_name()` |
 | `system_theme.py` | Modo claro/oscuro del sistema y sus cambios | `SystemTheme` (`dark`, señal `changed`) |
 
 ## Recetas
@@ -374,7 +386,7 @@ se guarda sola. Accede a ella con `self.app.settings.campo` y llama a
 python3 -m pytest tests/
 ```
 
-Cubren `themes`, `renderer`, `settings`, `recent`, `folders`, `positions` y `palettes`. La interfaz se prueba a
+Cubren `themes`, `renderer`, `settings`, `recent`, `folders`, `positions`, `palettes` y `textfile`. La interfaz se prueba a
 mano. Lista de comprobación rápida:
 
 1. `./run.sh docs/ejemplo.md`: abre en lectura, con imagen, tabla y código resaltado.
@@ -397,7 +409,9 @@ mano. Lista de comprobación rápida:
 17. Guardar un `.md` que es un enlace simbólico: sigue siendo un enlace, el archivo real cambia y conserva sus permisos.
 18. Un enlace `[x](otro.md#seccion)`: abre `otro.md` y salta a esa sección.
 19. Arranque con una carpeta grande en el panel: la ventana aparece enseguida y el árbol se llena después. Abrir archivos del árbol no pliega las subcarpetas abiertas.
-20. Mermaid: un `.md` con un bloque ` ```mermaid ` (`graph TD; A-->B`) y otro de secuencia: se dibujan con los colores del tema, en claro y en oscuro. Con `Ctrl+E`, edita un diagrama: la vista previa lo redibuja; los demás no parpadean. Escribe algo inválido: se ve el texto con el mensaje de error. A media lectura de un documento con diagramas, ciérralo y reábrelo: vuelve al mismo punto. Sin red funciona igual.
+20. Mermaid: un `.md` con un bloque ` ```mermaid ` (`graph TD; A-->B`) y otro de secuencia: se dibujan con los colores del tema, en claro y en oscuro. Con `Ctrl+E`, edita un diagrama: la vista previa lo redibuja; los demás no parpadean. Escribe algo inválido: se ve el texto con el mensaje de error. A media lectura de un documento con diagramas, ciérralo y reábrelo: vuelve al mismo punto. Sin red funciona igual. Un bloque ```` ````markdown ```` con un ` ```mermaid ` dentro se ve como código, no como diagrama.
+21. Codificación: un `.md` en Latin-1 (`printf '# Canci\xf3n\n' > viejo.md`): se ven bien las tildes y el título dice «[Windows-1252]». Edita y guarda: `file viejo.md` sigue diciendo ISO-8859. Escribe un emoji y guarda: pregunta si guardar en UTF-8; Cancelar no guarda, y aceptar lo guarda en UTF-8 y quita los corchetes del título.
+22. Disco sin permisos: con `XDG_STATE_HOME` en una carpeta de solo lectura (`chmod a-w`), abre archivos, desplázate y cierra la app: todo funciona, solo salen avisos «no se pudo guardar…» en la consola.
 
 ## App Android (`android/`)
 

@@ -10,7 +10,7 @@ flujos y las recetas habituales.
   interfaz, commits, PRs y notas de release.
 - Cada módulo empieza con un docstring que explica qué hace; mantenlo al día.
 - Los módulos de lógica (`themes`, `palettes`, `renderer`, `settings`,
-  `recent`, `folders`, `positions`) **no importan GTK**: así se prueban con pytest.
+  `recent`, `folders`, `positions`, `textfile`) **no importan GTK**: así se prueban con pytest.
 - App Android en `android/` (Kotlin + Compose + Material 3). La lógica sin
   Android va en `android/core` (se prueba con `gradle -p android/core test`).
   Un tema nuevo se añade en `themes.py` **y** en `Themes.kt`.
